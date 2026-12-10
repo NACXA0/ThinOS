@@ -13,7 +13,8 @@
 | 连接超时 | 静默看门狗 60s + start 心跳 + start 绝对 10 分钟（不用总超时） |
 | X/GUI 失败 | 文本 `read` 登录降级；连续崩溃 2 次粘性降级 |
 | 安装提权 | GUI 验 `admin_password_hash` 后 `sudo -n thinos-install`（无 polkit agent） |
-| 底栏 | override-redirect 浮层 + 底边自动隐藏（不用 strut） |
+| 会话底栏 | **不做**。会话中由 remote-viewer 全屏承接，接近原生桌面；音量/网络等仅在登录侧状态带与管理面板处理 |
+| 管理面板 | 登录侧亮色窗口；档位等均为面板内子页，不单独占一屏 |
 | Penpot | 规格非皮肤；GTK3 Adwaita 度量；1080 全套 + 一张 1280×1024 登录 |
 
 ## 为何 ui.tar 只需 sha256
