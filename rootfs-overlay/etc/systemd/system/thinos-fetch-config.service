@@ -1,0 +1,14 @@
+[Unit]
+Description=ThinOS fetch config.json and ui.tar
+After=network-online.target thinos-hostname.service
+Wants=network-online.target
+Before=thinos-login.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/thinos/bin/thinos-fetch-config
+TimeoutStartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,129 @@
+#!/bin/bash
+set -euo pipefail
+# shellcheck source=../lib/ravada.sh
+source /usr/local/thinos/lib/ravada.sh 2>/dev/null || source "$(dirname "$0")/../lib/ravada.sh"
+
+PROFILE_DIR=/usr/local/thinos/profiles
+VV_OUT="$THINOS_RUN/session.vv"
+ACTIVE_PROFILE="$THINOS_STATE/active-profile"
+
+# Protocol on fd 3 (PHASE / RESULT). Credentials from --pass-fd (never argv).
+proto() {
+  if [[ -e /proc/self/fd/3 ]]; then
+    printf '%s\n' "$*" >&3 || true
+  fi
+}
+
+usage() {
+  echo "Usage: ravada-connect --user U --pass-fd N [--machine ID] [--profile office|media|poor]"
+  echo "       (legacy) --pass P  — discouraged; visible in ps"
+}
+
+user=""; pass=""; pass_fd=""; machine=""; profile=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --user) user=$2; shift 2 ;;
+    --pass) pass=$2; shift 2 ;;
+    --pass-fd) pass_fd=$2; shift 2 ;;
+    --machine) machine=$2; shift 2 ;;
+    --profile) profile=$2; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "unknown arg $1" >&2; usage; exit 2 ;;
+  esac
+done
+
+[[ -n "$user" ]] || { usage; exit 2; }
+
+if [[ -n "$pass_fd" ]]; then
+  pass=$(cat <&"$pass_fd" || true)
+fi
+[[ -n "$pass" ]] || { echo "missing password" >&2; exit 2; }
+
+profile=${profile:-$(cfg_get default_profile office)}
+echo "$profile" >"$ACTIVE_PROFILE"
+
+proto "PHASE 1 auth"
+if ! ravada_login "$user" "$pass"; then
+  rc=$?
+  case $rc in
+    11) proto "RESULT 1 AUTH_FAIL"; echo "AUTH_FAIL" ;;
+    10) proto "RESULT 1 NETWORK"; echo "NETWORK_FAIL" ;;
+    *) proto "RESULT 1 NETWORK"; echo "LOGIN_FAIL:$rc" ;;
+  esac
+  # wipe pass
+  pass=$(printf '%*s' "${#pass}" '' | tr ' ' 'x'); pass=""
+  exit "$rc"
+fi
+
+proto "PHASE 1 machines"
+mapfile -t machines < <(ravada_list_machines || true)
+if ((${#machines[@]} == 0)); then
+  proto "RESULT 1 NO_MACHINES"
+  echo "NO_MACHINES"
+  exit 13
+fi
+
+if [[ -z "$machine" ]]; then
+  if ((${#machines[@]} == 1)); then
+    machine=${machines[0]%%|*}
+  else
+    printf '%s\n' "${machines[@]}"
+    proto "RESULT 1 NEED_SELECT"
+    echo "NEED_SELECT"
+    exit 30
+  fi
+fi
+
+proto "PHASE 1 start"
+ravada_start_machine "$machine" || log warning "start returned $?"
+
+# Wait for display with heartbeat every 15s (silence watchdog)
+start_deadline=$((SECONDS + 600))
+got_vv=0
+while (( SECONDS < start_deadline )); do
+  proto "PHASE 1 start"
+  if ravada_download_vv "$machine" "$VV_OUT"; then
+    got_vv=1
+    break
+  fi
+  sleep 15
+done
+if (( got_vv == 0 )); then
+  proto "RESULT 1 VV_FAIL"
+  echo "VV_FAIL"
+  exit 13
+fi
+
+proto "PHASE 1 display"
+
+# Apply profile keys into .vv
+prof="$PROFILE_DIR/${profile}.conf"
+if [[ -f "$prof" ]]; then
+  while IFS='=' read -r k v; do
+    [[ -z "$k" || "$k" =~ ^# ]] && continue
+    [[ "$k" == usb-storage ]] && continue
+    if grep -q "^${k}=" "$VV_OUT"; then
+      sed -i "s|^${k}=.*|${k}=${v}|" "$VV_OUT"
+    else
+      sed -i "/^\[virt-viewer\]/a ${k}=${v}" "$VV_OUT"
+    fi
+  done <"$prof"
+fi
+
+usb_storage=$(awk -F= '/^usb-storage=/{print $2}' "$prof" 2>/dev/null || echo allow)
+filter="0x03,-1,-1,-1,0"
+if [[ "$usb_storage" == "allow" ]]; then
+  while read -r vendor product; do
+    [[ -z "$vendor" ]] && continue
+    filter+=",0x08,${vendor},${product},-1,1"
+  done < <(jq -r '.usb_allow[]? | "\(.vendor) \(.product)"' "$MERGED_CFG" 2>/dev/null || true)
+fi
+if grep -q '^usb-filter=' "$VV_OUT"; then
+  sed -i "s|^usb-filter=.*|usb-filter=${filter}|" "$VV_OUT"
+else
+  sed -i "/^\[virt-viewer\]/a usb-filter=${filter}" "$VV_OUT"
+fi
+
+echo "$VV_OUT"
+proto "RESULT 1 OK"
+echo "OK"

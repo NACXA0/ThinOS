@@ -1,0 +1,10 @@
+#!ipxe
+# Chain: DHCP -> this script -> kernel + initrd + squashfs URL
+# Prefer next-server from DHCP. Override at the prompt if needed:
+#   set thinos-base http://boot.example.com/thinos
+set thinos-base http://${next-server}/thinos
+
+echo ThinOS netboot from ${thinos-base}
+kernel ${thinos-base}/vmlinuz quiet splash=0 thinos.config=${thinos-base}/config.json thinos.squashfs=${thinos-base}/thinos.squashfs thinos.ui=${thinos-base}/thinos-ui.tar console=tty0
+initrd ${thinos-base}/initrd.img
+boot

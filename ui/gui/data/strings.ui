@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Visible copy catalog for ThinOS GUI. ui_format=1. Edit text here, republish ui.tar. -->
+<interface>
+  <object class="GtkWindow" id="string_catalog">
+    <property name="visible">False</property>
+    <child>
+      <object class="GtkBox" id="strings">
+        <child><object class="GtkLabel" id="str_splash_msg"><property name="label" translatable="yes">正在连接服务器…</property></object></child>
+        <child><object class="GtkLabel" id="str_builtin_note"><property name="label" translatable="yes">当前使用内置界面</property></object></child>
+        <child><object class="GtkLabel" id="str_login_title"><property name="label" translatable="yes">登录</property></object></child>
+        <child><object class="GtkLabel" id="str_username"><property name="label" translatable="yes">用户名</property></object></child>
+        <child><object class="GtkLabel" id="str_password"><property name="label" translatable="yes">密码</property></object></child>
+        <child><object class="GtkLabel" id="str_login_btn"><property name="label" translatable="yes">登录</property></object></child>
+        <child><object class="GtkLabel" id="str_power"><property name="label" translatable="yes">电源</property></object></child>
+        <child><object class="GtkLabel" id="str_auth_fail"><property name="label" translatable="yes">用户名或密码错误</property></object></child>
+        <child><object class="GtkLabel" id="str_cred_expired"><property name="label" translatable="yes">登录凭据已失效，请重新登录</property></object></child>
+        <child><object class="GtkLabel" id="str_phase_auth"><property name="label" translatable="yes">验证凭据…</property></object></child>
+        <child><object class="GtkLabel" id="str_phase_machines"><property name="label" translatable="yes">请求虚拟机…</property></object></child>
+        <child><object class="GtkLabel" id="str_phase_start"><property name="label" translatable="yes">启动虚拟机…</property></object></child>
+        <child><object class="GtkLabel" id="str_phase_display"><property name="label" translatable="yes">建立显示连接…</property></object></child>
+        <child><object class="GtkLabel" id="str_start_hint"><property name="label" translatable="yes">首次启动可能需要几分钟，请勿关机</property></object></child>
+        <child><object class="GtkLabel" id="str_cancel"><property name="label" translatable="yes">取消</property></object></child>
+        <child><object class="GtkLabel" id="str_vm_select"><property name="label" translatable="yes">选择虚拟机</property></object></child>
+        <child><object class="GtkLabel" id="str_back"><property name="label" translatable="yes">返回</property></object></child>
+        <child><object class="GtkLabel" id="str_running"><property name="label" translatable="yes">运行中</property></object></child>
+        <child><object class="GtkLabel" id="str_powered_off"><property name="label" translatable="yes">已关机</property></object></child>
+        <child><object class="GtkLabel" id="str_retry"><property name="label" translatable="yes">重试</property></object></child>
+        <child><object class="GtkLabel" id="str_unlock"><property name="label" translatable="yes">解锁</property></object></child>
+        <child><object class="GtkLabel" id="str_cover_hint"><property name="label" translatable="yes">按任意键继续</property></object></child>
+        <child><object class="GtkLabel" id="str_admin"><property name="label" translatable="yes">管理面板</property></object></child>
+        <child><object class="GtkLabel" id="str_shutdown"><property name="label" translatable="yes">关机</property></object></child>
+        <child><object class="GtkLabel" id="str_reboot"><property name="label" translatable="yes">重启</property></object></child>
+        <child><object class="GtkLabel" id="str_power_choose"><property name="label" translatable="yes">选择操作</property></object></child>
+        <child><object class="GtkLabel" id="str_still_starting"><property name="label" translatable="yes">虚拟机仍在启动，请稍后重试</property></object></child>
+        <child><object class="GtkLabel" id="str_overlay_tmpfs"><property name="label" translatable="yes">已写入本机覆盖。无盘终端重启后恢复服务器配置。下次会话生效。</property></object></child>
+        <child><object class="GtkLabel" id="str_overlay_persist"><property name="label" translatable="yes">已写入本机覆盖。重启后仍保留。下次会话生效。</property></object></child>
+        <child><object class="GtkLabel" id="str_volume"><property name="label" translatable="yes">音量</property></object></child>
+        <child><object class="GtkLabel" id="str_net_up"><property name="label" translatable="yes">网络:通</property></object></child>
+        <child><object class="GtkLabel" id="str_net_down"><property name="label" translatable="yes">网络:断</property></object></child>
+      </object>
+    </child>
+  </object>
+</interface>

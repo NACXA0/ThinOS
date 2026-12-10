@@ -1,0 +1,61 @@
+#!/bin/bash
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+source /usr/local/thinos/lib/common.sh 2>/dev/null || source "$(dirname "$0")/../lib/common.sh"
+
+scan_devices() {
+  if ! command -v bluetoothctl >/dev/null; then
+    echo "ERROR: no bluetoothctl" >&2
+    return 1
+  fi
+  if ! systemctl is-active --quiet bluetooth; then
+    echo "ERROR: bluetooth inactive" >&2
+    return 1
+  fi
+  bluetoothctl power on >/dev/null 2>&1 || true
+  bluetoothctl agent on >/dev/null 2>&1 || true
+  bluetoothctl default-agent >/dev/null 2>&1 || true
+  bluetoothctl scan on >/dev/null 2>&1 &
+  local scan_pid=$!
+  sleep 8
+  bluetoothctl scan off >/dev/null 2>&1 || true
+  kill "$scan_pid" 2>/dev/null || true
+  bluetoothctl devices | awk '{mac=$2; $1=""; $2=""; name=$0; gsub(/^ /, "", name); print mac "|" name}'
+}
+
+pair_device() {
+  local mac=$1
+  bluetoothctl pair "$mac" || true
+  bluetoothctl trust "$mac" || true
+  bluetoothctl connect "$mac" || true
+  echo "OK $mac"
+}
+
+case "${1:-}" in
+  --scan)
+    scan_devices
+    ;;
+  --pair)
+    [[ -n "${2:-}" ]] || { echo "Usage: thinos-bt-pair --pair MAC" >&2; exit 2; }
+    pair_device "$2"
+    ;;
+  *)
+    # Interactive fallback for text path
+    mapfile -t devices < <(scan_devices || true)
+    if ((${#devices[@]} == 0)); then
+      msg_box "蓝牙" "未发现设备。"
+      exit 0
+    fi
+    printf '设备列表:\n' >&2
+    local i=0
+    for d in "${devices[@]}"; do
+      echo "  [$i] $d" >&2
+      i=$((i + 1))
+    done
+    echo -n "输入序号: " >&2
+    local idx
+    read -r idx || exit 0
+    local choice=${devices[$idx]}
+    pair_device "${choice%%|*}"
+    ;;
+esac

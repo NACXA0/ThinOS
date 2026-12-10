@@ -1,0 +1,69 @@
+# --- ThinOS deliverables (keep README only) ---
+/dist/**
+!/dist/README.md
+/out/
+
+# --- Upstream / vendor blobs (keep README only) ---
+/upstream/**
+!/upstream/README.md
+/images/**
+!/images/README.md
+
+*.squashfs
+*.sha256
+size-report.txt
+*.iso
+*.qcow2
+*.img
+*.vmdk
+*.vdi
+*.deb
+
+# --- Secrets & local lab config (never commit) ---
+.env
+.env.*
+!.env.example
+lab.env
+**/lab.env
+scripts/lab.env
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+*.ppk
+
+# --- Runtime / session artifacts ---
+*.vv
+*.cookie
+*.log
+*.tmp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Third-party CLI binaries (install locally; see tools/README.md) ---
+/tools/plink.exe
+/tools/pscp.exe
+/tools/psftp.exe
+/tools/putty.exe
+
+# --- Editor / IDE ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*.code-workspace
+
+# --- Python / local tooling ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# --- OS / misc ---
+*.bak
+*.orig
+.cache/

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="ThinOS">
+  <rect width="64" height="64" rx="14" fill="#0B3D4A"/>
+  <path d="M14 20h36v6H38v22h-12V26H14V20z" fill="#5EEAD4"/>
+  <circle cx="46" cy="44" r="6" fill="#F0FDFA" opacity=".9"/>
+</svg>

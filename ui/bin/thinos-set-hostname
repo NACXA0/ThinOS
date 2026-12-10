@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+source /usr/local/thinos/lib/common.sh 2>/dev/null || source "$(dirname "$0")/../lib/common.sh"
+
+mac=$(default_route_mac || true)
+if [[ -z "$mac" || "$mac" == "000000000000" ]]; then
+  hostnamectl set-hostname thinos || hostname thinos
+  log warning "no MAC for hostname; using thinos"
+  exit 0
+fi
+name="thin-${mac}"
+hostnamectl set-hostname "$name" 2>/dev/null || hostname "$name"
+echo "$name" >/etc/hostname
+log info "hostname=$name"

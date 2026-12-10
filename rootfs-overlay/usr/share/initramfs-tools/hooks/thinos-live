@@ -1,0 +1,15 @@
+#!/bin/bash
+# initramfs-tools hook: include tools to fetch/mount squashfs into tmpfs
+set -e
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case $1 in
+prereqs) prereqs; exit 0 ;;
+esac
+. /usr/share/initramfs-tools/hook-functions
+copy_exec /usr/bin/curl
+copy_exec /usr/bin/wget
+copy_exec /usr/bin/unsquashfs
+copy_exec /usr/bin/pv
+copy_exec /sbin/modprobe
+manual_add_modules squashfs overlay loop squashfs zstd

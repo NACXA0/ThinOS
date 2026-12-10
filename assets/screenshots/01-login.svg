@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1a2332"/>
+      <stop offset="100%" stop-color="#0f1419"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <rect x="440" y="200" width="400" height="320" rx="8" fill="#243044" stroke="#3d4f66"/>
+  <text x="640" y="280" text-anchor="middle" fill="#e8eef7" font-family="Segoe UI, sans-serif" font-size="28">ThinOS</text>
+  <text x="640" y="330" text-anchor="middle" fill="#9aa8bc" font-family="Segoe UI, sans-serif" font-size="16">{ULb*þ`M</text>
+  <text x="640" y="370" text-anchor="middle" fill="#6b7c91" font-family="Segoe UI, sans-serif" font-size="14">ÍDQ//,0/¨ó{UO</text>
+  <text x="640" y="400" text-anchor="middle" fill="#6b7c91" font-family="Segoe UI, sans-serif" font-size="14">ÝX: 01-login.png ÿb,‡ö(</text>
+</svg>

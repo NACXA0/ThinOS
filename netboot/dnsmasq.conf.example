@@ -1,0 +1,19 @@
+# Example dnsmasq for ThinOS lab (proxyDHCP or isolated LAN).
+# Adjust interface and ranges to match your lab networking (defaults suit libvirt virbr0).
+
+interface=virbr0
+bind-interfaces
+dhcp-range=192.168.122.50,192.168.122.150,12h
+dhcp-option=option:ntp-server,192.168.122.1
+# Custom option or filename-style: clients read thinos.config from iPXE script.
+# Tag for PXE:
+dhcp-boot=tag:pxe,undionly.kpxe,192.168.122.1
+dhcp-match=set:efi,option:client-arch,7
+dhcp-boot=tag:efi,ipxe.efi,192.168.122.1
+
+enable-tftp
+tftp-root=/var/www/thinos/tftp
+
+# Log MAC queries when clients fetch config with ?mac=
+log-queries
+log-dhcp

@@ -1,0 +1,4 @@
+#!/bin/bash
+# Legacy entry — admin UI lives in thinos-gui (ADMIN screen).
+echo "admin-panel: use ThinOS GUI admin (logo ×5). Text path: configure via config.json." >&2
+exit 0

@@ -1,0 +1,148 @@
+#!/bin/bash
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+source /usr/local/thinos/lib/common.sh 2>/dev/null || source "$(dirname "$0")/../lib/common.sh"
+
+SYS_MB=1536
+MIN_USB_GB=4
+MIN_DISK_GB=2
+
+list_disks() {
+  lsblk -dn -o NAME,SIZE,TYPE,MODEL,TRAN | awk '$3=="disk"{print}'
+}
+
+# True if /dev/$disk holds current root or boot medium
+is_live_disk() {
+  local disk=$1
+  local src
+  src=$(findmnt -n -o SOURCE / 2>/dev/null || true)
+  [[ -n "$src" && "$src" == *"$disk"* ]] && return 0
+  src=$(findmnt -n -o SOURCE /boot 2>/dev/null || true)
+  [[ -n "$src" && "$src" == *"$disk"* ]] && return 0
+  src=$(findmnt -n -o SOURCE /boot/efi 2>/dev/null || true)
+  [[ -n "$src" && "$src" == *"$disk"* ]] && return 0
+  # live medium
+  for m in /run/live/medium /lib/live/mount/medium; do
+    src=$(findmnt -n -o SOURCE "$m" 2>/dev/null || true)
+    [[ -n "$src" && "$src" == *"$disk"* ]] && return 0
+  done
+  return 1
+}
+
+find_squash() {
+  for p in /run/live/medium/*.squashfs /lib/live/mount/medium/*.squashfs \
+    /boot/*.squashfs /boot/efi/thinos/*.squashfs /run/thinos/*.squashfs; do
+    [[ -f "$p" ]] && { echo "$p"; return 0; }
+  done
+  local url
+  url=$(tr ' ' '\n' </proc/cmdline | awk -F= '/^thinos.squashfs=/{print $2}')
+  if [[ -n "$url" ]]; then
+    local dest=/run/thinos/install.squashfs
+    mkdir -p /run/thinos
+    curl -fL --max-time 600 -o "$dest" "$url" && { echo "$dest"; return 0; }
+  fi
+  return 1
+}
+
+write_system() {
+  local disk=$1 is_usb=$2
+  local squ kver SYS_PART
+  squ=$(find_squash) || { echo "NO_SQUASH" >&2; return 1; }
+
+  wipefs -a "/dev/$disk" || true
+  if [[ "$is_usb" == "usb" ]]; then
+    parted -s "/dev/$disk" mklabel gpt
+    parted -s "/dev/$disk" mkpart DATA exfat 1MiB $((0 - SYS_MB))MiB
+    parted -s "/dev/$disk" mkpart ESP fat32 $((0 - SYS_MB))MiB 100%
+    parted -s "/dev/$disk" set 2 esp on
+    sleep 1
+    local p1 p2
+    if [[ -b "/dev/${disk}1" ]]; then p1="/dev/${disk}1"; p2="/dev/${disk}2"
+    else p1="/dev/${disk}p1"; p2="/dev/${disk}p2"; fi
+    mkfs.exfat -n THINOSDATA "$p1"
+    mkfs.vfat -F32 -n THINOSSYS "$p2"
+    SYS_PART=$p2
+  else
+    parted -s "/dev/$disk" mklabel gpt
+    parted -s "/dev/$disk" mkpart ESP fat32 1MiB ${SYS_MB}MiB
+    parted -s "/dev/$disk" set 1 esp on
+    sleep 1
+    local p1
+    if [[ -b "/dev/${disk}1" ]]; then p1="/dev/${disk}1"; else p1="/dev/${disk}p1"; fi
+    mkfs.vfat -F32 -n THINOSSYS "$p1"
+    SYS_PART=$p1
+  fi
+
+  mkdir -p /mnt/thinos-sys
+  mount "$SYS_PART" /mnt/thinos-sys
+  mkdir -p /mnt/thinos-sys/{EFI/BOOT,thinos,grub}
+
+  cp -f "$squ" /mnt/thinos-sys/thinos/thinos.squashfs
+  kver=$(uname -r)
+  cp -f "/boot/vmlinuz-$kver" /mnt/thinos-sys/thinos/vmlinuz 2>/dev/null \
+    || cp -f /boot/vmlinuz /mnt/thinos-sys/thinos/vmlinuz
+  cp -f "/boot/initrd.img-$kver" /mnt/thinos-sys/thinos/initrd.img 2>/dev/null \
+    || cp -f /boot/initrd.img /mnt/thinos-sys/thinos/initrd.img
+
+  cat >/mnt/thinos-sys/thinos/grub.cfg <<'EOF'
+set default=0
+set timeout=3
+menuentry "ThinOS" {
+  insmod part_gpt
+  insmod fat
+  search --no-floppy --label THINOSSYS --set=root
+  linux /thinos/vmlinuz quiet thinos.local=1 thinos.squashfs=/thinos/thinos.squashfs
+  initrd /thinos/initrd.img
+}
+EOF
+
+  grub-install --target=x86_64-efi --efi-directory=/mnt/thinos-sys --boot-directory=/mnt/thinos-sys/thinos \
+    --removable --recheck "/dev/$disk" || true
+  cp -f /mnt/thinos-sys/EFI/BOOT/grubx64.efi /mnt/thinos-sys/EFI/BOOT/BOOTX64.EFI 2>/dev/null || true
+  grub-install --target=i386-pc --boot-directory=/mnt/thinos-sys/thinos --recheck "/dev/$disk" || true
+  cp /mnt/thinos-sys/thinos/grub.cfg /mnt/thinos-sys/thinos/grub/grub.cfg 2>/dev/null || true
+
+  sync
+  umount /mnt/thinos-sys
+  echo "OK installed on /dev/$disk"
+}
+
+apply_disk() {
+  local disk=$1 typed_gb=$2
+  local bytes gb is_usb
+  disk=${disk#/dev/}
+  if is_live_disk "$disk"; then
+    echo "REFUSE: target is current root/boot medium" >&2
+    return 1
+  fi
+  bytes=$(lsblk -bno SIZE "/dev/$disk" | head -1)
+  gb=$((bytes / 1000000000))
+  if [[ "$typed_gb" != "$gb" ]]; then
+    echo "REFUSE: confirm $typed_gb != detected $gb" >&2
+    return 1
+  fi
+  is_usb=$(lsblk -dn -o TRAN "/dev/$disk")
+  if [[ "$is_usb" == "usb" ]]; then
+    (( gb >= MIN_USB_GB )) || { echo "REFUSE: USB too small" >&2; return 1; }
+  else
+    (( gb >= MIN_DISK_GB )) || { echo "REFUSE: disk too small" >&2; return 1; }
+  fi
+  write_system "$disk" "$is_usb"
+}
+
+case "${1:-}" in
+  --list)
+    list_disks
+    ;;
+  --apply)
+    [[ -n "${2:-}" && -n "${3:-}" ]] || {
+      echo "Usage: thinos-install --apply DISK GB" >&2
+      exit 2
+    }
+    apply_disk "$2" "$3"
+    ;;
+  *)
+    echo "Usage: thinos-install --list | --apply DISK GB" >&2
+    exit 2
+    ;;
+esac

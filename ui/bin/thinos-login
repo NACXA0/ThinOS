@@ -1,0 +1,163 @@
+#!/bin/bash
+set -euo pipefail
+# shellcheck source=../lib/ravada.sh
+source /usr/local/thinos/lib/ravada.sh 2>/dev/null || source "$(dirname "$0")/../lib/ravada.sh"
+
+export LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8
+mkdir -p "$THINOS_RUN" "$THINOS_STATE"
+
+GUI_BIN=/usr/local/thinos/bin/thinos-gui
+CRASH_FILE=$THINOS_RUN/gui-crashes
+MEM_GUI=2048
+MEM_TEXT=1024 # provisional until remote-viewer RSS measured on lab
+
+merge_configs 2>/dev/null || true
+
+gui_crash_count() {
+  [[ -f "$CRASH_FILE" ]] || { echo 0; return; }
+  cat "$CRASH_FILE" 2>/dev/null || echo 0
+}
+
+bump_gui_crash() {
+  local n
+  n=$(gui_crash_count)
+  echo $((n + 1)) >"$CRASH_FILE"
+}
+
+# Text login path — no whiptail, no GTK. Honors auto.login. No idle lock.
+text_login_loop() {
+  echo "ThinOS 文本登录（图形界面不可用）" >&2
+  echo "降级通道不提供空闲锁。$(support_contact)" >&2
+
+  local auto_cred=$THINOS_ETC/credentials/auto.login
+  for p in /boot/efi/thinos/auto.login /boot/thinos/auto.login; do
+    [[ -f "$p" ]] && auto_cred=$p
+  done
+
+  try_connect() {
+    local user=$1 pass=$2
+    local out rc=0 vv
+    out=$(printf '%s' "$pass" | "$THINOS_ROOT/bin/ravada-connect" --user "$user" --pass-fd 0 --profile "$(cfg_get default_profile office)" 2>/dev/null) || rc=$?
+    if echo "$out" | grep -q 'NEED_SELECT'; then
+      echo "$out" | grep '|' >&2
+      echo -n "选择虚拟机 ID: " >&2
+      local mid
+      read -r mid || return 1
+      out=$(printf '%s' "$pass" | "$THINOS_ROOT/bin/ravada-connect" --user "$user" --pass-fd 0 --machine "$mid" --profile "$(cfg_get default_profile office)" 2>/dev/null) || rc=$?
+    fi
+    echo "$out" | grep -q '^OK$' || {
+      echo "连接失败: $out" >&2
+      return 1
+    }
+    vv=$(echo "$out" | grep '\.vv$' | tail -1)
+    [[ -f "$vv" ]] || vv=$THINOS_RUN/session.vv
+    xinit /usr/bin/remote-viewer --full-screen --kiosk-quit=on-disconnect "$vv" -- :0 vt7 || true
+  }
+
+  if [[ -f "$auto_cred" ]]; then
+    local au ap
+    if jq empty "$auto_cred" 2>/dev/null; then
+      au=$(jq -r '.username // .user' "$auto_cred")
+      ap=$(jq -r '.password // .token' "$auto_cred")
+    else
+      au=$(sed -n '1p' "$auto_cred")
+      ap=$(sed -n '2p' "$auto_cred")
+    fi
+    if [[ -n "$au" && -n "$ap" ]]; then
+      try_connect "$au" "$ap" || true
+    fi
+  fi
+
+  while true; do
+    echo -n "用户名: " >&2
+    local u p
+    read -r u || exit 1
+    echo -n "密码: " >&2
+    read -rs p || exit 1
+    echo >&2
+    case "$u" in
+      poweroff|shutdown) loginctl poweroff; continue ;;
+      reboot) loginctl reboot; continue ;;
+    esac
+    try_connect "$u" "$p" || true
+  done
+}
+
+run_gui_session() {
+  local xwrapper=$THINOS_RUN/xsession.sh
+  cat >"$xwrapper" <<'EOF'
+#!/bin/bash
+export LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8
+# User session bus for pipewire / wpctl
+if command -v dbus-run-session >/dev/null; then
+  exec dbus-run-session -- bash -c '
+    pipewire >/dev/null 2>&1 &
+    wireplumber >/dev/null 2>&1 &
+    pipewire-pulse >/dev/null 2>&1 &
+    openbox &
+    exec /usr/local/thinos/bin/thinos-gui
+  '
+else
+  openbox &
+  exec /usr/local/thinos/bin/thinos-gui
+fi
+EOF
+  chmod 755 "$xwrapper"
+
+  # Run X as thinos
+  if id thinos >/dev/null 2>&1; then
+    # Prepare Xauthority for thinos
+    mkdir -p /run/thinos
+    chown thinos:thinos /run/thinos
+    startx /usr/bin/sudo -u thinos "$xwrapper" -- :0 vt7
+    return $?
+  fi
+  startx "$xwrapper" -- :0 vt7
+  return $?
+}
+
+# --- main ---
+crashes=$(gui_crash_count)
+
+if (( crashes >= 2 )); then
+  echo "GUI 已连续异常退出 ${crashes} 次，改用文本登录。" >&2
+  ensure_mem_or_halt "$MEM_TEXT"
+  text_login_loop
+  exit 0
+fi
+
+if [[ ! -x "$GUI_BIN" ]]; then
+  echo "未找到 thinos-gui，改用文本登录。" >&2
+  ensure_mem_or_halt "$MEM_TEXT"
+  text_login_loop
+  exit 0
+fi
+
+ensure_mem_or_halt "$MEM_GUI"
+
+set +e
+run_gui_session
+rc=$?
+set -e
+
+# Normal exit of GUI (user logged out loop ends) → restart via systemd
+# Abnormal (crash / X fail): bump counter; maybe fall back
+if (( rc != 0 )); then
+  bump_gui_crash
+  crashes=$(gui_crash_count)
+  echo "GUI/X 退出码 $rc（累计异常 $crashes）" >&2
+  if (( crashes >= 2 )); then
+    ensure_mem_or_halt "$MEM_TEXT"
+    text_login_loop
+    exit 0
+  fi
+  # Try text once for this boot cycle after first X failure
+  if (( crashes >= 1 )); then
+    echo "尝试文本登录降级…" >&2
+    ensure_mem_or_halt "$MEM_TEXT"
+    text_login_loop
+    exit 0
+  fi
+fi
+
+exit "${rc:-0}"

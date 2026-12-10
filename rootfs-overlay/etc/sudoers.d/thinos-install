@@ -1,0 +1,2 @@
+# thinos may run install apply without password after GUI verified admin hash.
+thinos ALL=(root) NOPASSWD: /usr/local/thinos/bin/thinos-install

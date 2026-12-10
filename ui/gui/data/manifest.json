@@ -1,0 +1,5 @@
+{
+  "ui_format": 1,
+  "name": "thinos-gui-data",
+  "note": "Data-only package: .ui / CSS / strings. Binary lives in squashfs."
+}

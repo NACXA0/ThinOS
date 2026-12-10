@@ -1,0 +1,15 @@
+# Bluetooth firmware paths relative to /lib/firmware (or /usr/lib/firmware).
+# Copied selectively; WiFi firmware must never appear. Budget: 20MB compressed.
+intel/ibt-*
+rtl_bt/*
+qca/nvm_*
+qca/rampatch_*
+brcm/*.hcd
+ath3k-1.fw
+ar3k/*
+libertas/sd868*
+libertas/usb8388*
+ti-connectivity/TIInit_*
+ti-connectivity/TI*bt*
+mediatek/mt76*pr2h.bin
+mediatek/BT_*

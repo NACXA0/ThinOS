@@ -1,0 +1,93 @@
+#!/bin/bash
+set -euo pipefail
+# shellcheck source=../lib/config.sh
+source /usr/local/thinos/lib/config.sh 2>/dev/null || source "$(dirname "$0")/../lib/config.sh"
+
+mkdir -p "$THINOS_STATE"
+echo "builtin" >"$THINOS_ETC/ui-source"
+
+# Kernel cmdline may provide thinos.config=
+cmdline_cfg=$(tr ' ' '\n' </proc/cmdline | awk -F= '/^thinos.config=/{print $2; exit}')
+cfg_url=${cmdline_cfg:-}
+if [[ -z "$cfg_url" && -f "$BUILTIN_CFG" ]]; then
+  cfg_url=$(jq -r '.config_url // empty' "$BUILTIN_CFG" 2>/dev/null || true)
+fi
+
+mac=$(default_route_mac || echo unknown)
+ver="unknown"
+[[ -f "$THINOS_ETC/version" ]] && ver=$(awk -F= '/^VERSION=/{print $2}' "$THINOS_ETC/version")
+
+fetch_ok=0
+if [[ -n "$cfg_url" ]]; then
+  sep='?'
+  [[ "$cfg_url" == *\?* ]] && sep='&'
+  url="${cfg_url}${sep}mac=${mac}&ver=${ver}"
+  if curl -fsS --connect-timeout 5 --max-time 15 -o "$GLOBAL_CACHE" "$url"; then
+    if jq empty "$GLOBAL_CACHE" 2>/dev/null; then
+      fetch_ok=1
+      # Try MAC-specific: same path with /config-<mac>.json convention
+      mac_url=$(jq -r --arg m "$mac" '.config_mac_url // empty' "$GLOBAL_CACHE" 2>/dev/null || true)
+      if [[ -z "$mac_url" ]]; then
+        mac_url="${cfg_url%/*}/config-${mac}.json"
+      fi
+      curl -fsS --connect-timeout 3 --max-time 10 -o "$MAC_CACHE" "${mac_url}?mac=${mac}&ver=${ver}" 2>/dev/null || rm -f "$MAC_CACHE"
+    else
+      log warning "global config invalid JSON"
+      rm -f "$GLOBAL_CACHE"
+    fi
+  else
+    log warning "config fetch failed"
+  fi
+fi
+
+merge_configs
+
+# UI bundle
+ui_url=$(cfg_get ui_url "")
+sha_url=$(cfg_get ui_sha256_url "")
+if [[ -n "$ui_url" ]]; then
+  tmp=/tmp/thinos-ui.tar
+  sum=/tmp/thinos-ui.tar.sha256
+  sep='?'
+  [[ "$ui_url" == *\?* ]] && sep='&'
+  if curl -fsS --connect-timeout 5 --max-time 60 -o "$tmp" "${ui_url}${sep}mac=${mac}&ver=${ver}"; then
+    expect=""
+    if [[ -n "$sha_url" ]]; then
+      curl -fsS --connect-timeout 5 --max-time 15 -o "$sum" "$sha_url" || true
+      expect=$(awk '{print $1}' "$sum" 2>/dev/null || true)
+    fi
+    got=$(sha256sum "$tmp" | awk '{print $1}')
+    if [[ -n "$expect" && "$expect" != "$got" ]]; then
+      log err "ui.tar sha256 mismatch"
+      echo "builtin" >"$THINOS_ETC/ui-source"
+    else
+      # Data-only bundle: share/gui/{manifest,gtk.css,strings.ui}
+      mkdir -p /tmp/thinos-ui-unpack
+      tar -C /tmp/thinos-ui-unpack -xf "$tmp"
+      fmt=$(jq -r '.ui_format // 0' /tmp/thinos-ui-unpack/share/gui/manifest.json 2>/dev/null || echo 0)
+      if [[ "$fmt" != "1" ]]; then
+        log err "ui.tar ui_format=$fmt unsupported; keeping builtin"
+        echo "builtin" >"$THINOS_ETC/ui-source"
+      else
+        mkdir -p /usr/local/thinos/share/gui
+        cp -a /tmp/thinos-ui-unpack/share/gui/. /usr/local/thinos/share/gui/
+        echo "server" >"$THINOS_ETC/ui-source"
+        fetch_ok=1
+      fi
+      rm -rf /tmp/thinos-ui-unpack
+    fi
+  fi
+  rm -f "$tmp" "$sum"
+fi
+
+# Apply timezone / NTP from merged config
+tz=$(cfg_get timezone "Asia/Shanghai")
+if [[ -f "/usr/share/zoneinfo/$tz" ]]; then
+  ln -sf "/usr/share/zoneinfo/$tz" /etc/localtime
+  echo "$tz" >/etc/timezone
+fi
+
+# Non-blocking NTP poke
+timeout 5 timedatectl set-ntp true 2>/dev/null || true
+
+exit 0

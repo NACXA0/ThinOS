@@ -1,0 +1,102 @@
+#!/bin/sh
+# Early boot: load squashfs into RAM overlay (HTTP URL or local install/ISO media).
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case $1 in
+prereqs) prereqs; exit 0 ;;
+esac
+
+LOCAL=
+SQUASH=
+CONFIG=
+
+for x in $(cat /proc/cmdline); do
+  case $x in
+    thinos.squashfs=*) SQUASH=${x#thinos.squashfs=} ;;
+    thinos.local=*) LOCAL=1 ;;
+    thinos.config=*) CONFIG=${x#thinos.config=} ;;
+  esac
+done
+
+# Local / ISO path: try labeled volumes used by install media & installed disks.
+find_local_squash() {
+  local label mp cand
+  for label in THINOSSYS THINOSISO THINOSBOOT THINOS; do
+    cand=$(blkid -L "$label" 2>/dev/null) || continue
+    [ -n "$cand" ] || continue
+    mp=/run/thinos/medium
+    mkdir -p "$mp"
+    mount -o ro "$cand" "$mp" 2>/dev/null || continue
+    for cand in \
+      "$mp/thinos/thinos.squashfs" \
+      "$mp/thinos.squashfs" \
+      "$mp/live/thinos.squashfs"
+    do
+      if [ -f "$cand" ]; then
+        echo "$cand"
+        return 0
+      fi
+    done
+    umount "$mp" 2>/dev/null || true
+  done
+  return 1
+}
+
+if [ -z "$SQUASH" ] && [ -n "$LOCAL" ]; then
+  SQUASH=$(find_local_squash) || true
+fi
+
+[ -n "$SQUASH" ] || exit 0
+
+mkdir -p /run/thinos
+echo "ThinOS: preparing RAM root from $SQUASH" > /dev/console
+
+MemAvailable=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+if [ "$MemAvailable" -lt 2048 ]; then
+  echo "ThinOS: available memory ${MemAvailable}MB < 2048MB — stop." > /dev/console
+  sleep 3600
+fi
+
+if echo "$SQUASH" | grep -q '^http'; then
+  sleep 2
+  ipconfig 2>/dev/null || true
+  configure_networking 2>/dev/null || true
+  echo "ThinOS: downloading squashfs…" > /dev/console
+  if command -v pv >/dev/null; then
+    wget -O - "$SQUASH" | pv -f 2>/dev/console > /run/thinos/root.squashfs || \
+      wget -O /run/thinos/root.squashfs "$SQUASH"
+  else
+    wget -O /run/thinos/root.squashfs "$SQUASH"
+  fi
+else
+  if [ ! -f "$SQUASH" ]; then
+    found=$(find_local_squash) || true
+    [ -n "$found" ] && SQUASH=$found
+  fi
+  if [ -f "$SQUASH" ]; then
+    echo "ThinOS: copying local squashfs…" > /dev/console
+    cp -f "$SQUASH" /run/thinos/root.squashfs
+  fi
+fi
+
+[ -f /run/thinos/root.squashfs ] || {
+  echo "ThinOS: squashfs missing" > /dev/console
+  sleep 3600
+}
+
+mkdir -p /run/thinos/ro /run/thinos/rw /run/thinos/work /root
+mount -t squashfs -o loop /run/thinos/root.squashfs /run/thinos/ro
+mount -t tmpfs -o size=90% tmpfs /run/thinos/rw
+mkdir -p /run/thinos/rw/upper /run/thinos/rw/work
+mount -t overlay overlay \
+  -o lowerdir=/run/thinos/ro,upperdir=/run/thinos/rw/upper,workdir=/run/thinos/rw/work \
+  /root
+
+if [ -n "$CONFIG" ] && echo "$CONFIG" | grep -vq '^http'; then
+  if [ -f "$CONFIG" ]; then
+    mkdir -p /root/etc/thinos
+    cp -f "$CONFIG" /root/etc/thinos/config.json
+  fi
+fi
+
+echo "ThinOS: RAM root ready" > /dev/console

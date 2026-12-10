@@ -1,0 +1,28 @@
+/* ThinOS kiosk CSS — touch targets ≥ 44px; no visual polish this round */
+button, entry, checkbutton {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 12px;
+  margin: 4px;
+}
+
+#logo {
+  font-size: 28pt;
+  font-weight: bold;
+}
+
+#title {
+  font-size: 18pt;
+}
+
+#clock {
+  font-size: 48pt;
+}
+
+#hint-error {
+  color: #c01c28;
+}
+
+window {
+  background-color: #f6f5f4;
+}

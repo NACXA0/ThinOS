@@ -1,0 +1,18 @@
+{
+  "ravada_url": "https://vdi.example.com",
+  "default_profile": "office",
+  "ui_url": "http://boot.example.com/thinos/thinos-ui.tar",
+  "ui_sha256_url": "http://boot.example.com/thinos/thinos-ui.tar.sha256",
+  "config_url": "http://boot.example.com/thinos/config.json",
+  "support_contact": "请联系管理员 / helpdesk@example.com",
+  "ntp": ["ntp.aliyun.com", "pool.ntp.org"],
+  "timezone": "Asia/Shanghai",
+  "idle_minutes": 15,
+  "reconnect_tries": 3,
+  "reconnect_delay_sec": 2,
+  "usb_allow": [],
+  "admin_user": "admin",
+  "allow_shutdown": true,
+  "allow_reboot": true,
+  "admin_password_hash": ""
+}
