@@ -33,7 +33,7 @@ ThinOS 是专为云桌面准备的瘦客户机系统：没有沉重的本机桌�
 3. **登录** 云桌面账号，开始办公  
 
 完整下载、校验、RustFS 与 Debian/Ubuntu 写盘命令 → **[使用手册](docs/user/media.md)**  
-本版介绍与清单 → **[ThinOS 0.1 发布说明](docs/release/v0.1.md)**
+本版介绍 → **[ThinOS 0.1 发布说明](docs/release/v0.1.md)** · 交付物与校验 → **[RELEASE.md](RELEASE.md)**
 
 <p align="center">
   <img src="assets/screenshots/03-machines.svg" alt="多桌面选择" width="780" />
