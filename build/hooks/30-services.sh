@@ -37,7 +37,8 @@ kernel.printk = 3 4 1 3
 vm.swappiness = 10
 EOF
 
-# Xorg: no Ctrl+Alt+Backspace, TearFree
+# Xorg: no Ctrl+Alt+Backspace; auto-pick driver (modesetting/qxl/virtio).
+# Do not hard-code modesetting — QEMU QXL without DRM then fails to start.
 mkdir -p /etc/X11/xorg.conf.d
 cat >/etc/X11/xorg.conf.d/10-thinos.conf <<'EOF'
 Section "ServerFlags"
@@ -47,7 +48,6 @@ EndSection
 
 Section "Device"
     Identifier "Card0"
-    Driver "modesetting"
     Option "TearFree" "true"
 EndSection
 EOF

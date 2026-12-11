@@ -85,34 +85,56 @@ text_login_loop() {
 
 run_gui_session() {
   local xwrapper=$THINOS_RUN/xsession.sh
+  # Shared Xauthority so root-started X and thinos client share the cookie.
+  export XAUTHORITY=/run/thinos/Xauthority
+  mkdir -p /run/thinos /home/thinos
+  touch "$XAUTHORITY"
+  chmod 660 "$XAUTHORITY"
+  chown root:thinos /run/thinos "$XAUTHORITY" 2>/dev/null || true
+  chown thinos:thinos /home/thinos 2>/dev/null || true
+
   cat >"$xwrapper" <<'EOF'
 #!/bin/bash
+# Invoked by startx/xinit with DISPLAY set. Drop to thinos with env intact.
 export LANG=zh_CN.UTF-8 LC_ALL=zh_CN.UTF-8
-# User session bus for pipewire / wpctl
-if command -v dbus-run-session >/dev/null; then
-  exec dbus-run-session -- bash -c '
-    pipewire >/dev/null 2>&1 &
-    wireplumber >/dev/null 2>&1 &
-    pipewire-pulse >/dev/null 2>&1 &
-    openbox &
-    exec /usr/local/thinos/bin/thinos-gui
-  '
-else
+echo "ThinOS xsession user=$(id -un) DISPLAY=${DISPLAY:-unset}" >/dev/ttyS0 2>/dev/null || true
+
+if [[ $(id -u) -eq 0 ]] && id thinos >/dev/null 2>&1; then
+  # Allow thinos to connect to root-owned X, then re-exec as thinos.
+  if command -v xhost >/dev/null; then
+    xhost +SI:localuser:thinos >/dev/null 2>&1 || xhost +local: >/dev/null 2>&1 || true
+  fi
+  exec runuser -u thinos -- env \
+    DISPLAY="${DISPLAY:-:0}" \
+    XAUTHORITY="${XAUTHORITY:-/run/thinos/Xauthority}" \
+    HOME=/home/thinos \
+    USER=thinos \
+    LOGNAME=thinos \
+    LANG=zh_CN.UTF-8 \
+    LC_ALL=zh_CN.UTF-8 \
+    PATH="/usr/local/thinos/bin:/usr/bin:/bin" \
+    "$0"
+fi
+
+run_session() {
+  if command -v dbus-run-session >/dev/null; then
+    exec dbus-run-session -- bash -c '
+      pipewire >/dev/null 2>&1 &
+      wireplumber >/dev/null 2>&1 &
+      pipewire-pulse >/dev/null 2>&1 &
+      openbox &
+      exec /usr/local/thinos/bin/thinos-gui
+    '
+  fi
   openbox &
   exec /usr/local/thinos/bin/thinos-gui
-fi
+}
+run_session
 EOF
   chmod 755 "$xwrapper"
 
-  # Run X as thinos
-  if id thinos >/dev/null 2>&1; then
-    # Prepare Xauthority for thinos
-    mkdir -p /run/thinos
-    chown thinos:thinos /run/thinos
-    startx /usr/bin/sudo -u thinos "$xwrapper" -- :0 vt7
-    return $?
-  fi
-  startx "$xwrapper" -- :0 vt7
+  # X as root on vt7; wrapper drops privileges for the session.
+  startx "$xwrapper" -- /usr/bin/Xorg :0 vt7 -keeptty -nolisten tcp -logfile /var/log/Xorg.0.log
   return $?
 }
 
@@ -146,6 +168,15 @@ if (( rc != 0 )); then
   bump_gui_crash
   crashes=$(gui_crash_count)
   echo "GUI/X 退出码 $rc（累计异常 $crashes）" >&2
+  for log in /var/log/Xorg.0.log /home/thinos/.local/share/xorg/Xorg.0.log /var/lib/thinos/Xorg.0.log; do
+    if [[ -f "$log" ]]; then
+      echo "---- $log (tail) ----" >&2
+      tail -n 80 "$log" >&2 || true
+      # also surface on VGA/serial consoles for headless lab debug
+      tail -n 40 "$log" > /dev/console 2>/dev/null || true
+      break
+    fi
+  done
   if (( crashes >= 2 )); then
     ensure_mem_or_halt "$MEM_TEXT"
     text_login_loop

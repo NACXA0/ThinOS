@@ -78,13 +78,13 @@ menuentry "ThinOS 安装 / 体验 (全内存)" {
   insmod fat
   insmod iso9660
   search --no-floppy --set=root --file /thinos/thinos.squashfs
-  linux /thinos/vmlinuz quiet thinos.local=1 thinos.squashfs=/thinos/thinos.squashfs
+  linux /thinos/vmlinuz quiet boot=thinos thinos.local=1 thinos.squashfs=/thinos/thinos.squashfs console=tty0 console=ttyS0,115200n8
   initrd /thinos/initrd.img
 }
 
 menuentry "ThinOS (串口调试)" {
   search --no-floppy --set=root --file /thinos/thinos.squashfs
-  linux /thinos/vmlinuz quiet thinos.local=1 thinos.squashfs=/thinos/thinos.squashfs console=tty0 console=ttyS0,115200n8
+  linux /thinos/vmlinuz quiet boot=thinos thinos.local=1 thinos.squashfs=/thinos/thinos.squashfs console=tty0 console=ttyS0,115200n8
   initrd /thinos/initrd.img
 }
 EOF
