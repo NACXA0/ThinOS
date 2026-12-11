@@ -25,7 +25,7 @@ scan() {
 # Management nav must not include 安全 (as a dedicated settings group label)
 scan 'gtk_label_new\("安全"\)|label"\s*>安全<' 'nav/label 安全'
 
-# User-visible copy referring to the removed session overlay bar
+# User-visible copy referring to the removed session overlay ba
 scan '会话底栏' 'user-visible 会话底栏 copy'
 
 # English leftovers in .ui string tables (identifiers in .c are OK until Build)

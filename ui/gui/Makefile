@@ -24,6 +24,8 @@ $(OUT): $(OBJS)
 %.o: %.c app.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
+admin.o: admin_nav.h
+
 install: $(OUT)
 	install -d $(DESTDIR)$(PREFIX)/bin
 	install -d $(DESTDIR)$(PREFIX)/share/gui

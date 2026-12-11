@@ -12,106 +12,20 @@
 
 static int reconnect_attempt;
 
-static gboolean hide_bar(gpointer data) {
-  ThinApp *app = data;
-  if (app->session_bar)
-    gtk_widget_hide(app->session_bar);
+void thin_build_session_bar(ThinApp *app) {
+  /* No overlay during a remote session. Volume and network live on the
+     login/lock status band. */
+  app->session_bar = NULL;
+  app->bar_vol = NULL;
+  app->bar_net = NULL;
+  app->bar_clock = NULL;
   app->bar_visible = false;
   app->bar_hide_source = 0;
-  return G_SOURCE_REMOVE;
-}
-
-static void show_bar(ThinApp *app) {
-  if (!app->session_bar)
-    return;
-  gtk_widget_show_all(app->session_bar);
-  app->bar_visible = true;
-  if (app->bar_hide_source)
-    g_source_remove(app->bar_hide_source);
-  app->bar_hide_source =
-      g_timeout_add(EDGE_HIDE_MS, hide_bar, app);
-  thin_update_clocks(app);
-}
-
-static gboolean on_root_motion(GtkWidget *w, GdkEventMotion *e, gpointer data) {
-  (void)w;
-  ThinApp *app = data;
-  if (!app->session_active)
-    return FALSE;
-  GdkScreen *scr = gdk_screen_get_default();
-  int h = gdk_screen_get_height(scr);
-  if (e->y_root >= h - 8)
-    show_bar(app);
-  return FALSE;
-}
-
-static void on_vol_clicked(GtkButton *b, gpointer data) {
-  (void)b;
-  (void)data;
-  /* cycle mute via wpctl if available */
-  g_spawn_command_line_async(
-      "sh -c 'wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -q MUTED "
-      "&& wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 || wpctl set-mute "
-      "@DEFAULT_AUDIO_SINK@ 1'",
-      NULL);
-}
-
-static gboolean poll_net(gpointer data) {
-  ThinApp *app = data;
-  if (!app->session_active || !app->bar_net)
-    return G_SOURCE_CONTINUE;
-  FILE *p = popen("ip -4 route show default 2>/dev/null | head -1", "r");
-  char buf[256] = {0};
-  if (p) {
-    if (!fgets(buf, sizeof(buf), p))
-      buf[0] = 0;
-    pclose(p);
-  }
-  gtk_label_set_text(GTK_LABEL(app->bar_net), buf[0] ? "网络:通" : "网络:断");
-  thin_update_clocks(app);
-  return G_SOURCE_CONTINUE;
-}
-
-void thin_build_session_bar(ThinApp *app) {
-  app->session_bar = gtk_window_new(GTK_WINDOW_POPUP);
-  gtk_window_set_type_hint(GTK_WINDOW(app->session_bar),
-                           GDK_WINDOW_TYPE_HINT_DOCK);
-  gtk_window_set_decorated(GTK_WINDOW(app->session_bar), FALSE);
-  gtk_window_set_keep_above(GTK_WINDOW(app->session_bar), TRUE);
-  gtk_widget_set_size_request(app->session_bar, gdk_screen_get_width(
-                                                    gdk_screen_get_default()),
-                              48);
-
-  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-  gtk_container_set_border_width(GTK_CONTAINER(box), 8);
-  app->bar_vol = gtk_button_new_with_label("音量");
-  gtk_widget_set_size_request(app->bar_vol, 88, 44);
-  g_signal_connect(app->bar_vol, "clicked", G_CALLBACK(on_vol_clicked), app);
-  app->bar_net = gtk_label_new("网络:…");
-  app->bar_clock = gtk_label_new("00:00");
-  gtk_box_pack_start(GTK_BOX(box), app->bar_vol, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(box), app->bar_net, FALSE, FALSE, 0);
-  gtk_box_pack_end(GTK_BOX(box), app->bar_clock, FALSE, FALSE, 0);
-  gtk_container_add(GTK_CONTAINER(app->session_bar), box);
-
-  GdkScreen *scr = gdk_screen_get_default();
-  int w = gdk_screen_get_width(scr);
-  int h = gdk_screen_get_height(scr);
-  gtk_window_move(GTK_WINDOW(app->session_bar), 0, h - 48);
-  gtk_widget_set_size_request(app->session_bar, w, 48);
-  gtk_widget_hide(app->session_bar);
-
-  g_timeout_add_seconds(5, poll_net, app);
 }
 
 void thin_session_bar_set_active(ThinApp *app, bool on) {
-  if (!on) {
-    if (app->session_bar)
-      gtk_widget_hide(app->session_bar);
-    app->bar_visible = false;
-    return;
-  }
-  show_bar(app);
+  (void)app;
+  (void)on;
 }
 
 static gboolean idle_tick(gpointer data) {
@@ -218,11 +132,6 @@ void thin_start_session(ThinApp *app, const char *vv_path) {
   gtk_widget_hide(app->window);
   thin_session_bar_set_active(app, true);
   thin_arm_idle(app);
-
-  /* edge detection on root window via gtk event on hidden window still? */
-  gtk_widget_add_events(app->window, GDK_POINTER_MOTION_MASK);
-  g_signal_connect(app->window, "motion-notify-event", G_CALLBACK(on_root_motion),
-                   app);
 }
 
 void thin_stop_session(ThinApp *app, bool user_exit) {

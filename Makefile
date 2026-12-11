@@ -138,6 +138,11 @@ check: ui
 	@bash tests/check-profiles.sh
 	@bash tests/check-ui-fallback.sh
 	@bash tests/check-gui-protocol.sh || true
+	@bash tests/check-baseline-present.sh
+	@bash tests/check-admin-ia.sh
+	@bash tests/check-ui-copy.sh
+	@bash tests/walk-states.sh "$(CURDIR)/out/walk-states" || true
+	@bash tests/compare-baseline.sh "$(CURDIR)/out/walk-states" || true
 
 test: check
 	@echo "Automated checks passed. Run fault injection on lab separately."

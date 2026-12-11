@@ -52,6 +52,7 @@ typedef struct {
   GtkWidget *login_power;
   GtkWidget *login_logo;
   GtkWidget *login_builtin_note;
+  GtkWidget *login_status;
 
   /* connecting */
   GtkWidget *conn_label;
@@ -66,6 +67,9 @@ typedef struct {
   GtkWidget *err_title;
   GtkWidget *err_body;
   GtkWidget *err_contact;
+  GtkWidget *err_log;
+  GtkWidget *err_log_sw;
+  GtkWidget *err_log_toggle;
   GtkWidget *err_retry;
 
   /* lock */
@@ -74,9 +78,10 @@ typedef struct {
   GtkWidget *lock_hint;
   GtkWidget *lock_unlock;
   GtkWidget *lock_power;
+  GtkWidget *lock_status;
   bool lock_is_cover; /* auto.login: any-key unlock */
 
-  /* session bar (override-redirect) */
+  /* Session overlay bar is not created. Pointers stay so callers compile. */
   GtkWidget *session_bar;
   GtkWidget *bar_vol;
   GtkWidget *bar_net;
@@ -85,8 +90,9 @@ typedef struct {
   bool bar_visible;
   bool session_active;
 
-  /* admin notebook tabs — filled in admin.c */
-  GtkWidget *admin_notebook;
+  /* admin sidebar + stack — filled in admin.c */
+  GtkWidget *admin_sidebar;
+  GtkWidget *admin_stack;
 
   /* config / runtime */
   char *support_contact;

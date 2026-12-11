@@ -207,6 +207,29 @@ void thin_show_error(ThinApp *app, const char *title, const char *body) {
   if (app->err_contact)
     gtk_label_set_text(GTK_LABEL(app->err_contact),
                        app->support_contact ? app->support_contact : "");
+  if (app->err_log) {
+    GString *log = g_string_new(body ? body : "");
+    g_string_append(log, "\n\n");
+    FILE *jp = popen("journalctl -t thinos -n 40 --no-pager 2>/dev/null", "r");
+    if (jp) {
+      char buf[512];
+      int n = 0;
+      while (n < 40 && fgets(buf, sizeof(buf), jp)) {
+        g_string_append(log, buf);
+        n++;
+      }
+      pclose(jp);
+      if (n == 0)
+        g_string_append(log, "（无 journal 记录）\n");
+    }
+    GtkTextBuffer *tb = gtk_text_view_get_buffer(GTK_TEXT_VIEW(app->err_log));
+    gtk_text_buffer_set_text(tb, log->str, -1);
+    g_string_free(log, TRUE);
+  }
+  if (app->err_log_sw)
+    gtk_widget_show(app->err_log_sw);
+  if (app->err_log_toggle)
+    gtk_button_set_label(GTK_BUTTON(app->err_log_toggle), "收起日志");
   thin_app_show(app, SCREEN_ERROR);
 }
 

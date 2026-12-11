@@ -1,9 +1,14 @@
 /* ThinOS kiosk CSS — touch targets ≥ 44px; no visual polish this round */
-button, entry, checkbutton {
+button, entry, checkbutton, radiobutton, spinbutton {
   min-height: 44px;
   min-width: 44px;
   padding: 8px 12px;
   margin: 4px;
+}
+
+combobox, scale, progressbar {
+  min-height: 44px;
+  min-width: 44px;
 }
 
 #logo {
@@ -25,4 +30,100 @@ button, entry, checkbutton {
 
 window {
   background-color: #f6f5f4;
+}
+
+#admin-sidebar {
+  background-color: #ffffff;
+  border-right: 1px solid #cdc7c2;
+  min-width: 168px;
+}
+
+#admin-sidebar row {
+  min-height: 44px;
+  padding: 4px 12px;
+  color: #2e3436;
+}
+
+#admin-sidebar row:selected {
+  background-color: #3584e4;
+}
+
+#admin-sidebar row:selected label {
+  color: #ffffff;
+}
+
+#status-band {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 4px 10px;
+  background-color: transparent;
+  color: #2e3436;
+  border-radius: 8px;
+}
+
+#status-band:hover {
+  background-color: #deddda;
+}
+
+#qs-panel {
+  background-color: #f6f5f4;
+  color: #2e3436;
+}
+
+#qs-panel button {
+  background-color: #ffffff;
+  color: #2e3436;
+  border: 1px solid #cdc7c2;
+  border-radius: 8px;
+  min-height: 44px;
+  min-width: 44px;
+}
+
+#qs-panel button.qs-on {
+  background-color: #3584e4;
+  color: #ffffff;
+}
+
+#qs-panel button.qs-on label {
+  color: #ffffff;
+}
+
+#bt-connected,
+#bt-connected label {
+  color: #26a269;
+}
+
+#connect-status,
+#connect-ok,
+#connect-fail {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+
+#connect-status {
+  background-color: #deddda;
+  color: #2e3436;
+}
+
+#connect-ok {
+  background-color: #d6f5e3;
+  color: #1b7a3a;
+}
+
+#connect-fail {
+  background-color: #f8d7da;
+  color: #c01c28;
+}
+
+#error-card {
+  background-color: #ffffff;
+  border: 1px solid #cdc7c2;
+  border-radius: 12px;
+}
+
+#err-log,
+#err-log text {
+  background-color: #241f31;
+  color: #f6f5f4;
 }

@@ -43,12 +43,16 @@ if [[ -n "$nav_file" ]]; then
   else
     grep -oE '"[^"]+"' "$nav_file" | tr -d '"' | grep -vE '^(ADMIN|NAV|IA|SIDEBAR)' >"$got" || true
   fi
-  if ! diff -u "$LABELS" "$got"; then
+  # Working copies on Windows may be CRLF (core.autocrlf). Compare labels only.
+  labels_cmp=$(mktemp)
+  sed 's/\r$//' "$LABELS" >"$labels_cmp"
+  sed 's/\r$//' "$got" >"$got.n" && mv "$got.n" "$got"
+  if ! diff -u "$labels_cmp" "$got"; then
     echo "FAIL $nav_file does not match tests/admin-ia.labels"
-    rm -f "$got"
+    rm -f "$got" "$labels_cmp"
     exit 1
   fi
-  rm -f "$got"
+  rm -f "$got" "$labels_cmp"
   echo "OK $nav_file matches admin-ia.labels"
 else
   echo "NOTE no admin_nav table yet — Build must add Stack sidebar matching admin-ia.labels"

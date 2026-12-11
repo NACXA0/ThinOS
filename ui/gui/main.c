@@ -99,7 +99,8 @@ static gboolean walk_next(gpointer data) {
   const char *names[] = {"splash", "login",  "connecting", "vm_select",
                          "error",  "lock",   "admin"};
   if (walk_step >= SCREEN_COUNT) {
-    gtk_main_quit();
+    if (app->gapp)
+      g_application_quit(G_APPLICATION(app->gapp));
     return G_SOURCE_REMOVE;
   }
   thin_app_show(app, (ThinScreen)walk_step);
