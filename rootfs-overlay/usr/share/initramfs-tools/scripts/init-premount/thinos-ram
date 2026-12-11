@@ -1,0 +1,192 @@
+#!/bin/sh
+# Early boot: load squashfs into RAM overlay (HTTP URL or local install/ISO media).
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case $1 in
+prereqs) prereqs; exit 0 ;;
+esac
+
+LOCAL=
+SQUASH=
+CONFIG=
+
+for x in $(cat /proc/cmdline); do
+  case $x in
+    thinos.squashfs=*) SQUASH=${x#thinos.squashfs=} ;;
+    thinos.local=*) LOCAL=1 ;;
+    thinos.config=*) CONFIG=${x#thinos.config=} ;;
+  esac
+done
+
+modprobe isofs 2>/dev/null || true
+modprobe udf 2>/dev/null || true
+modprobe squashfs 2>/dev/null || true
+modprobe overlay 2>/dev/null || true
+modprobe loop 2>/dev/null || true
+modprobe vfat 2>/dev/null || true
+modprobe ahci 2>/dev/null || true
+modprobe sr_mod 2>/dev/null || true
+modprobe virtio_blk 2>/dev/null || true
+modprobe virtio_pci 2>/dev/null || true
+
+squash_on_mp() {
+  local mp="$1" cand
+  for cand in \
+    "$mp/thinos/thinos.squashfs" \
+    "$mp/thinos.squashfs" \
+    "$mp/live/thinos.squashfs"
+  do
+    if [ -f "$cand" ]; then
+      echo "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+try_mount_dev() {
+  local dev="$1" mp="$2"
+  [ -b "$dev" ] || return 1
+  mount -t iso9660 -o ro "$dev" "$mp" 2>/dev/null && return 0
+  mount -t udf -o ro "$dev" "$mp" 2>/dev/null && return 0
+  mount -t vfat -o ro "$dev" "$mp" 2>/dev/null && return 0
+  mount -o ro "$dev" "$mp" 2>/dev/null && return 0
+  return 1
+}
+
+find_local_squash() {
+  local label mp cand dev
+  mp=/run/thinos/medium
+  mkdir -p "$mp"
+
+  for label in THINOSSYS THINOSISO THINOSBOOT THINOS; do
+    cand=$(blkid -L "$label" 2>/dev/null) || continue
+    [ -n "$cand" ] || continue
+    umount "$mp" 2>/dev/null || true
+    if try_mount_dev "$cand" "$mp"; then
+      if cand=$(squash_on_mp "$mp"); then
+        echo "$cand"
+        return 0
+      fi
+      umount "$mp" 2>/dev/null || true
+    fi
+  done
+
+  for dev in /dev/sr0 /dev/sr1 /dev/cdrom /dev/dvd \
+             /dev/vda /dev/vda1 /dev/vdb /dev/vdb1 \
+             /dev/sda /dev/sda1 /dev/sdb /dev/sdb1 \
+             /dev/nvme0n1 /dev/nvme0n1p1; do
+    umount "$mp" 2>/dev/null || true
+    if try_mount_dev "$dev" "$mp"; then
+      if cand=$(squash_on_mp "$mp"); then
+        echo "$cand"
+        return 0
+      fi
+      umount "$mp" 2>/dev/null || true
+    fi
+  done
+  return 1
+}
+
+find_local_squash_retry() {
+  local i found
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    found=$(find_local_squash) || true
+    if [ -n "$found" ]; then
+      echo "$found"
+      return 0
+    fi
+    echo "ThinOS: waiting for install medium… ($i)" > /dev/console
+    sleep 1
+  done
+  return 1
+}
+
+panic_thinos() {
+  echo "ThinOS: $*" > /dev/console
+  sleep 3600
+}
+
+if [ -z "$SQUASH" ] && [ -n "$LOCAL" ]; then
+  SQUASH=$(find_local_squash_retry) || true
+fi
+
+[ -n "$SQUASH" ] || exit 0
+
+# Give /run enough room for a full squashfs copy (initramfs /run is tiny by default).
+MemAvailable=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+RunSize=$((MemAvailable * 80 / 100))
+[ "$RunSize" -lt 512 ] && RunSize=512
+mkdir -p /run/thinos
+if ! grep -q ' /run/thinos ' /proc/mounts 2>/dev/null; then
+  mount -t tmpfs -o "size=${RunSize}m" tmpfs /run/thinos || \
+    mount -t tmpfs -o size=90% tmpfs /run/thinos || true
+fi
+
+echo "ThinOS: preparing RAM root from $SQUASH" > /dev/console
+
+SquashHintMB=512
+if [ -f "$SQUASH" ]; then
+  SquashHintMB=$(ls -l "$SQUASH" 2>/dev/null | awk '{printf "%d", ($5+1048575)/1048576}')
+  [ -n "$SquashHintMB" ] || SquashHintMB=512
+fi
+NeedMB=$((SquashHintMB + 768))
+MemAvailable=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+if [ "$MemAvailable" -lt "$NeedMB" ]; then
+  panic_thinos "available memory ${MemAvailable}MB < ${NeedMB}MB — stop."
+fi
+
+if echo "$SQUASH" | grep -q '^http'; then
+  sleep 2
+  ipconfig 2>/dev/null || true
+  configure_networking 2>/dev/null || true
+  echo "ThinOS: downloading squashfs…" > /dev/console
+  if command -v pv >/dev/null; then
+    wget -O - "$SQUASH" | pv -f 2>/dev/console > /run/thinos/root.squashfs || \
+      wget -O /run/thinos/root.squashfs "$SQUASH"
+  else
+    wget -O /run/thinos/root.squashfs "$SQUASH"
+  fi
+else
+  if [ ! -f "$SQUASH" ]; then
+    found=$(find_local_squash_retry) || true
+    [ -n "$found" ] && SQUASH=$found
+  fi
+  if [ -f "$SQUASH" ]; then
+    echo "ThinOS: copying local squashfs…" > /dev/console
+    if ! cp -f "$SQUASH" /run/thinos/root.squashfs; then
+      echo "ThinOS: copy failed, mounting squashfs from medium directly" > /dev/console
+      # Fallback: loop-mount in place (medium must stay present).
+      ln -sf "$SQUASH" /run/thinos/root.squashfs 2>/dev/null || \
+        mount --bind "$SQUASH" /run/thinos/root.squashfs 2>/dev/null || \
+        SQUASH_FILE=$SQUASH
+    fi
+  fi
+fi
+
+SQUASH_FILE=${SQUASH_FILE:-/run/thinos/root.squashfs}
+[ -f "$SQUASH_FILE" ] || panic_thinos "squashfs missing (cmdline path='$SQUASH')"
+
+mkdir -p /run/thinos/ro /run/thinos/rw /run/thinos/work /root
+if ! mount -t squashfs -o loop "$SQUASH_FILE" /run/thinos/ro; then
+  panic_thinos "failed to mount squashfs ($SQUASH_FILE)"
+fi
+mount -t tmpfs -o size=90% tmpfs /run/thinos/rw
+mkdir -p /run/thinos/rw/upper /run/thinos/rw/work
+if ! mount -t overlay overlay \
+  -o lowerdir=/run/thinos/ro,upperdir=/run/thinos/rw/upper,workdir=/run/thinos/rw/work \
+  /root; then
+  panic_thinos "failed to mount overlay root"
+fi
+
+if [ -n "$CONFIG" ] && echo "$CONFIG" | grep -vq '^http'; then
+  if [ -f "$CONFIG" ]; then
+    mkdir -p /root/etc/thinos
+    cp -f "$CONFIG" /root/etc/thinos/config.json
+  fi
+fi
+
+# Tell initramfs-tools to use our boot script (mountroot is a no-op; /root is ready).
+mkdir -p /conf/conf.d
+echo "BOOT=thinos" > /conf/conf.d/thinos
+echo "ThinOS: RAM root ready" > /dev/console

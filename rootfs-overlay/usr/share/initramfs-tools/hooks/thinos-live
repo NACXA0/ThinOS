@@ -12,4 +12,9 @@ copy_exec /usr/bin/wget
 copy_exec /usr/bin/unsquashfs
 copy_exec /usr/bin/pv
 copy_exec /sbin/modprobe
-manual_add_modules squashfs overlay loop squashfs zstd
+copy_exec /sbin/blkid || copy_exec /usr/sbin/blkid || true
+# Filesystems for live media + RAM root
+manual_add_modules squashfs overlay loop zstd isofs udf vfat nls_cp437 nls_utf8
+# KVM/QEMU optical + virtio block (CDROM / virtio disks)
+manual_add_modules ahci libahci libata sd_mod sr_mod cdrom ata_piix
+manual_add_modules virtio_blk virtio_pci virtio_scsi virtio_mmio

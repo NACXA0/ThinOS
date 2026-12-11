@@ -1,0 +1,16 @@
+#!/bin/sh
+# initramfs-tools boot script: root already prepared by init-premount/thinos-ram.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case $1 in
+prereqs) prereqs; exit 0 ;;
+esac
+
+mountroot() {
+  if [ -d /root/usr ] && { [ -x /root/sbin/init ] || [ -x /root/usr/sbin/init ] || [ -e /root/sbin/init ]; }; then
+    echo "ThinOS: using pre-mounted RAM root" > /dev/console
+    return 0
+  fi
+  echo "ThinOS: RAM root not prepared — check thinos-ram / medium" > /dev/console
+  sleep 3600
+}
