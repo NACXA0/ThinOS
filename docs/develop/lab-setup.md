@@ -10,6 +10,32 @@ wsl --shutdown
 
 构建与全链路测试在开启嵌套虚拟化的 Debian lab VM 内完成；Windows 侧用 SSH + virt-viewer。
 
+## Design/Build 互斥
+
+Penpot（Design）与镜像构建（Build）**禁止同开**：
+
+| 模式 | 环境 | 做什么 | 不做什么 |
+|------|------|--------|----------|
+| **Design** | WSL + Docker Penpot（`localhost:9001`） | 改稿、导出基线到 `assets/design-baseline/`、写 acceptance / 离线门禁 | `mmdebstrap` / `nspawn` / `make gui\|image` |
+| **Build** | VMware Debian 嵌套虚拟化；仓库在 **VM 本地 ext4** | `make gui/image/ui/media/check`、walk-states、compare-baseline、lab | 依赖在线 Penpot；在共享盘上跑 mmdebstrap |
+
+切换到 Build：
+
+1. 确认基线已提交（段 A：`d1–d4`）
+2. 停止 Penpot 容器并退出 / `wsl --shutdown`
+3. 开启 VMware 嵌套，启动 Debian 构建机
+4. 在 VM **本地 ext4** 路径 `git pull`
+5. 回复代理：**「已切 Build」**
+
+切回 Design（仅当必须改 Penpot）：
+
+1. 关闭或停用嵌套 VM
+2. 启用 WSL，启动 Penpot
+3. 回复：**「已切 Design」** → 重导基线并提交 → 再切 Build
+
+离线可跑（不切 VM）：`tests/check-ui-copy.sh`、`check-admin-ia.sh`、`check-baseline-present.sh`。  
+验收真源：git 内基线 + [penpot-acceptance.md](../design/penpot-acceptance.md)，见 [screen-map.md](../design/screen-map.md)。
+
 ## 拓扑（一机三角色）
 
 ```
