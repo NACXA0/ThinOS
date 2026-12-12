@@ -1,0 +1,241 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+# shellcheck source=../lib/common.sh
+source /usr/local/thinos/lib/common.sh 2>/dev/null || source "$(dirname "$0")/../lib/common.sh"
+
+dry=0
+
+usage() {
+  cat <<'EOF'
+Usage: thinos-audio [--dry-run] --list-sinks
+       thinos-audio [--dry-run] --list-sources
+       thinos-audio [--dry-run] --get-default-sink
+       thinos-audio [--dry-run] --get-default-source
+       thinos-audio [--dry-run] --set-default-sink NAME
+       thinos-audio [--dry-run] --set-default-source NAME
+       thinos-audio [--dry-run] --get-volume sink|source
+       thinos-audio [--dry-run] --set-volume sink|source PCT
+EOF
+}
+
+need_val() {
+  local opt=$1
+  if [[ $# -lt 2 || -z "${2:-}" || "${2:-}" == --* ]]; then
+    echo "missing value for $opt" >&2
+    exit 2
+  fi
+}
+
+valid_name() {
+  [[ "$1" =~ ^[A-Za-z0-9_.:@/-]+$ ]]
+}
+
+valid_pct() {
+  [[ "$1" =~ ^[0-9]+$ ]] || return 1
+  (( 10#$1 <= 100 ))
+}
+
+require_pactl() {
+  if ! command -v pactl >/dev/null 2>&1; then
+    echo "pactl not available" >&2
+    exit 1
+  fi
+}
+
+list_dev() {
+  local kind=$1
+  local out
+  if ! out=$(pactl list "$kind" 2>/dev/null); then
+    echo "pactl list $kind failed" >&2
+    exit 1
+  fi
+  printf '%s\n' "$out" | awk '
+    /^[[:space:]]*Name: / {
+      name = $0
+      sub(/^[[:space:]]*Name: /, "", name)
+      gsub(/\r/, "", name)
+    }
+    /^[[:space:]]*Description: / {
+      desc = $0
+      sub(/^[[:space:]]*Description: /, "", desc)
+      gsub(/\r/, "", desc)
+      gsub(/\|/, " ", name)
+      gsub(/\|/, " ", desc)
+      gsub(/\n/, "", name)
+      gsub(/\n/, "", desc)
+      if (name != "") print name "|" desc
+      name = ""
+    }
+  '
+}
+
+default_of() {
+  local kind=$1
+  local s
+  if s=$(pactl "get-default-$kind" 2>/dev/null); then
+    printf '%s\n' "$s"
+    return 0
+  fi
+  local label
+  if [[ "$kind" == "sink" ]]; then
+    label="Default Sink"
+  else
+    label="Default Source"
+  fi
+  s=$(pactl info 2>/dev/null | awk -F': ' -v l="$label" 'index($0, l ":") == 1 { print $2; exit }' || true)
+  if [[ -z "$s" ]]; then
+    echo "no default $kind" >&2
+    exit 1
+  fi
+  printf '%s\n' "$s"
+}
+
+volume_of() {
+  local kind=$1
+  local cmd target out pct
+  if [[ "$kind" == "sink" ]]; then
+    cmd=get-sink-volume
+    target=@DEFAULT_SINK@
+  else
+    cmd=get-source-volume
+    target=@DEFAULT_SOURCE@
+  fi
+  if ! out=$(pactl "$cmd" "$target" 2>/dev/null); then
+    echo "pactl $cmd failed" >&2
+    exit 1
+  fi
+  pct=$(printf '%s\n' "$out" | awk 'match($0, /[0-9]+%/) { print substr($0, RSTART, RLENGTH - 1); exit }')
+  if [[ -z "$pct" ]]; then
+    echo "cannot parse $kind volume" >&2
+    exit 1
+  fi
+  printf '%s\n' "$pct"
+}
+
+set_default() {
+  local kind=$1 name=$2
+  valid_name "$name" || { echo "invalid $kind name: $name" >&2; exit 2; }
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN pactl set-default-$kind $name"
+    return 0
+  fi
+  if ! pactl "set-default-$kind" "$name"; then
+    echo "pactl set-default-$kind failed" >&2
+    exit 1
+  fi
+  log info "default-$kind=$name"
+}
+
+set_volume() {
+  local kind=$1 pct=$2
+  local cmd target
+  if [[ "$kind" == "sink" ]]; then
+    cmd=set-sink-volume
+    target=@DEFAULT_SINK@
+  else
+    cmd=set-source-volume
+    target=@DEFAULT_SOURCE@
+  fi
+  pct=$((10#$pct))
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN pactl $cmd $target ${pct}%"
+    return 0
+  fi
+  if ! pactl "$cmd" "$target" "${pct}%"; then
+    echo "pactl $cmd failed" >&2
+    exit 1
+  fi
+  log info "volume $kind=$pct"
+}
+
+action=""
+name=""
+kind=""
+pct=""
+
+set_action() {
+  if [[ -n "$action" ]]; then
+    echo "conflicting options" >&2
+    exit 2
+  fi
+  action=$1
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry=1; shift ;;
+    --help|-h) usage; exit 0 ;;
+    --list-sinks) set_action list-sinks; shift ;;
+    --list-sources) set_action list-sources; shift ;;
+    --get-default-sink) set_action get-default-sink; shift ;;
+    --get-default-source) set_action get-default-source; shift ;;
+    --set-default-sink)
+      need_val "$@"
+      valid_name "$2" || { echo "invalid sink name: $2" >&2; exit 2; }
+      set_action set-default-sink
+      name=$2
+      shift 2
+      ;;
+    --set-default-source)
+      need_val "$@"
+      valid_name "$2" || { echo "invalid source name: $2" >&2; exit 2; }
+      set_action set-default-source
+      name=$2
+      shift 2
+      ;;
+    --get-volume)
+      need_val "$@"
+      case "$2" in
+        sink|source) kind=$2 ;;
+        *) echo "invalid volume target: $2" >&2; exit 2 ;;
+      esac
+      set_action get-volume
+      shift 2
+      ;;
+    --set-volume)
+      if [[ $# -lt 3 || -z "${2:-}" || -z "${3:-}" || "${2:-}" == --* || "${3:-}" == --* ]]; then
+        echo "missing value for --set-volume" >&2
+        exit 2
+      fi
+      case "$2" in
+        sink|source) kind=$2 ;;
+        *) echo "invalid volume target: $2" >&2; exit 2 ;;
+      esac
+      if ! valid_pct "$3"; then
+        echo "invalid volume: $3" >&2
+        exit 2
+      fi
+      pct=$3
+      set_action set-volume
+      shift 3
+      ;;
+    *)
+      echo "unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ -z "$action" ]]; then
+  usage >&2
+  exit 2
+fi
+
+require_pactl
+
+case "$action" in
+  list-sinks) list_dev sinks ;;
+  list-sources) list_dev sources ;;
+  get-default-sink) default_of sink ;;
+  get-default-source) default_of source ;;
+  set-default-sink) set_default sink "$name" ;;
+  set-default-source) set_default source "$name" ;;
+  get-volume) volume_of "$kind" ;;
+  set-volume) set_volume "$kind" "$pct" ;;
+  *)
+    echo "unknown option" >&2
+    exit 2
+    ;;
+esac
+exit 0

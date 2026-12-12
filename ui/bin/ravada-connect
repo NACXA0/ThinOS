@@ -15,7 +15,7 @@ proto() {
 }
 
 usage() {
-  echo "Usage: ravada-connect --user U --pass-fd N [--machine ID] [--profile office|media|poor]"
+  echo "Usage: ravada-connect --user U --pass-fd N [--machine ID] [--profile office|media|poor|design]"
   echo "       (legacy) --pass P  — discouraged; visible in ps"
 }
 
@@ -110,14 +110,26 @@ if [[ -f "$prof" ]]; then
   done <"$prof"
 fi
 
-usb_storage=$(awk -F= '/^usb-storage=/{print $2}' "$prof" 2>/dev/null || echo allow)
-filter="0x03,-1,-1,-1,0"
-if [[ "$usb_storage" == "allow" ]]; then
-  while read -r vendor product; do
-    [[ -z "$vendor" ]] && continue
-    filter+=",0x08,${vendor},${product},-1,1"
-  done < <(jq -r '.usb_allow[]? | "\(.vendor) \(.product)"' "$MERGED_CFG" 2>/dev/null || true)
-fi
+usb_policy=$(jq -r '.usb_default_policy // "redirect"' "$MERGED_CFG" 2>/dev/null || echo redirect)
+case "$usb_policy" in
+  local)
+    # Stay on the client: deny storage and do not redirect other classes.
+    filter="0x08,-1,-1,-1,0|-1,-1,-1,-1,0"
+    ;;
+  deny)
+    filter="-1,-1,-1,-1,0"
+    ;;
+  *)
+    usb_storage=$(awk -F= '/^usb-storage=/{print $2}' "$prof" 2>/dev/null || echo allow)
+    filter="0x03,-1,-1,-1,0"
+    if [[ "$usb_storage" == "allow" ]]; then
+      while read -r vendor product; do
+        [[ -z "$vendor" ]] && continue
+        filter+=",0x08,${vendor},${product},-1,1"
+      done < <(jq -r '.usb_allow[]? | "\(.vendor) \(.product)"' "$MERGED_CFG" 2>/dev/null || true)
+    fi
+    ;;
+esac
 if grep -q '^usb-filter=' "$VV_OUT"; then
   sed -i "s|^usb-filter=.*|usb-filter=${filter}|" "$VV_OUT"
 else

@@ -30,7 +30,14 @@ if [[ -n "$cfg_url" ]]; then
       if [[ -z "$mac_url" ]]; then
         mac_url="${cfg_url%/*}/config-${mac}.json"
       fi
-      curl -fsS --connect-timeout 3 --max-time 10 -o "$MAC_CACHE" "${mac_url}?mac=${mac}&ver=${ver}" 2>/dev/null || rm -f "$MAC_CACHE"
+      # Write to .part then rename — never truncate/delete an existing local overlay
+      mac_part="${MAC_CACHE}.part"
+      if curl -fsS --connect-timeout 3 --max-time 10 -o "$mac_part" "${mac_url}?mac=${mac}&ver=${ver}" 2>/dev/null \
+        && jq empty "$mac_part" 2>/dev/null; then
+        mv -f "$mac_part" "$MAC_CACHE"
+      else
+        rm -f "$mac_part"
+      fi
     else
       log warning "global config invalid JSON"
       rm -f "$GLOBAL_CACHE"
@@ -80,14 +87,25 @@ if [[ -n "$ui_url" ]]; then
   rm -f "$tmp" "$sum"
 fi
 
-# Apply timezone / NTP from merged config
-tz=$(cfg_get timezone "Asia/Shanghai")
-if [[ -f "/usr/share/zoneinfo/$tz" ]]; then
-  ln -sf "/usr/share/zoneinfo/$tz" /etc/localtime
-  echo "$tz" >/etc/timezone
+# Apply timezone / NTP from merged config (thinos-time is the canonical helper)
+if [[ -x /usr/local/thinos/bin/thinos-time ]]; then
+  /usr/local/thinos/bin/thinos-time --apply || true
+else
+  tz=$(cfg_get timezone "Asia/Shanghai")
+  if [[ -f "/usr/share/zoneinfo/$tz" ]]; then
+    ln -sf "/usr/share/zoneinfo/$tz" /etc/localtime
+    echo "$tz" >/etc/timezone
+  fi
+  ntp=$(cfg_get ntp "ntp.aliyun.com")
+  if [[ -n "$ntp" ]]; then
+    mkdir -p /etc/systemd/timesyncd.conf.d
+    cat >/etc/systemd/timesyncd.conf.d/thinos.conf <<EOF
+[Time]
+NTP=$ntp
+FallbackNTP=pool.ntp.org
+EOF
+  fi
+  timeout 5 timedatectl set-ntp true 2>/dev/null || true
 fi
-
-# Non-blocking NTP poke
-timeout 5 timedatectl set-ntp true 2>/dev/null || true
 
 exit 0

@@ -24,8 +24,8 @@
 |----------|------|----------|
 | 连接 | `admin-connect.png` | Stack page |
 | 网络 | `admin-network.png` | Stack page |
-| USB | `admin-usb.png` | Stack page |
 | 蓝牙 | `admin-bluetooth.png` | Stack page |
+| USB | `admin-usb.png` | Stack page |
 | 声音 | `admin-sound.png` | Stack page |
 | 画面 | `admin-display.png` | Stack page |
 | 语言与输入 | `admin-language.png` | Stack page |
@@ -59,4 +59,4 @@
 - `安全`（作为管理导航项）
 - 旧会话底栏相关用户可见标签（若仍残留须删除）
 
-完整勾选清单见 [penpot-acceptance.md](penpot-acceptance.md)。
+完整勾选清单见 [penpot-acceptance.md](penpot-acceptance.md)。固定壳与数据驱动元素见 [ui-semantics.md](ui-semantics.md)。

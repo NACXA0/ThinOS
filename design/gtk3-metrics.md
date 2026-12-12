@@ -1,29 +1,21 @@
 # Debian 13 GTK3 Adwaita 度量（实现目标）
 
-从 `libgtk-3-0` Adwaita `gtk.css` 归纳的默认值；ThinOS 热区另列。
+视觉令牌（色、圆角、阴影、1080p 几何、响应式规则）见 **[tokens.md](tokens.md)**（真源：`assets/design-baseline/`）。
 
-| 令牌 | GTK3 默认（约） | ThinOS 热区 |
-|------|-----------------|-------------|
-| 窗口背景 | `#f6f5f4` | 同左 |
-| 前景文字 | `#2e3436` | 同左 |
-| 选中/强调 | `#3584e4` | 同左 |
+从 `libgtk-3-0` Adwaita `gtk.css` 归纳的控件默认；ThinOS 热区另列。
+
+| 令牌 | GTK3 默认（约） | ThinOS |
+|------|-----------------|--------|
+| 管理窗背景 | `#f6f5f4` | 同左（会话壳用 tokens 深色渐变） |
+| 前景文字 | `#2e3436` | 管理正文；会话用白/浅灰 |
+| 选中/强调 | `#3584e4` | 登录钮 / 侧栏选中 |
 | 边框 | `#cdc7c2` | 同左 |
-| 错误红 | `#c01c28` | 同左 |
+| 破坏红 | — | `#e53935`（跟 Penpot 电源主色） |
 | 按钮高度 | ~34px | **min 44px** |
 | 输入框高度 | ~34px | **min 44px** |
-| 按钮圆角 | ~5px | 同左（非 libadwaita 胶囊） |
+| 按钮圆角 | ~5px | **~10px**（非 libadwaita 胶囊） |
 | 默认字体 | Cantarell / 文泉驿微米黑 | 同左 |
 
-**不是实现目标：** libadwaita 大圆角、底部工具栏强调色条、GTK4 间距体系。
+**不是实现目标：** libadwaita 大圆角胶囊、底部工具栏强调色条、GTK4 间距体系。
 
-测量命令（构建根内）：
-
-```bash
-python3 - <<'PY'
-import gi
-gi.require_version('Gtk','3.0')
-from gi.repository import Gtk
-b=Gtk.Button(label='测'); b.show()
-print(b.get_preferred_height())
-PY
-```
+本轮目标：结构与布局同构 Penpot 基线；GTK 引擎级差异可验收备案。

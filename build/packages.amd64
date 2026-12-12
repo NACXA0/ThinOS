@@ -36,6 +36,7 @@ wireplumber
 libspa-0.2-bluetooth
 bluez
 rfkill
+iwd
 alsa-utils
 grub-efi-amd64-bin
 grub-pc-bin

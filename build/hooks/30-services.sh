@@ -5,13 +5,15 @@ systemctl enable systemd-networkd.service
 systemctl enable systemd-resolved.service
 systemctl enable systemd-timesyncd.service
 systemctl enable bluetooth.service
+systemctl enable iwd.service 2>/dev/null || true
 systemctl enable thinos-login.service
 systemctl enable thinos-hostname.service
 systemctl enable thinos-fetch-config.service
 
-# Disable noisy / unsafe defaults
+# Disable noisy / unsafe defaults (suspend may be unmasked at runtime via power page)
 systemctl mask systemd-oomd.service 2>/dev/null || true
-systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target 2>/dev/null || true
+systemctl mask hibernate.target hybrid-sleep.target 2>/dev/null || true
+systemctl mask sleep.target suspend.target 2>/dev/null || true
 systemctl disable getty@tty2.service getty@tty3.service getty@tty4.service getty@tty5.service getty@tty6.service 2>/dev/null || true
 systemctl mask getty@tty2.service getty@tty3.service getty@tty4.service getty@tty5.service getty@tty6.service 2>/dev/null || true
 

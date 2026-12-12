@@ -1,0 +1,699 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+# shellcheck source=../lib/common.sh
+source /usr/local/thinos/lib/common.sh 2>/dev/null || source "$(dirname "$0")/../lib/common.sh"
+
+NET_FILE=/etc/systemd/network/10-thinos-wired.network
+dry=0
+
+usage() {
+  cat <<'EOF'
+Usage: thinos-net [--dry-run] --status
+       thinos-net [--dry-run] --wired on|off
+       thinos-net [--dry-run] --method dhcp|static
+       thinos-net [--dry-run] --static --address A --netmask M --gateway G --dns D
+       thinos-net [--dry-run] --wifi on|off
+       thinos-net [--dry-run] --wifi-scan
+EOF
+}
+
+is_ipv4() {
+  local ip=$1
+  [[ "$ip" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+  local o
+  for o in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
+    if (( 10#$o > 255 )); then
+      return 1
+    fi
+  done
+  return 0
+}
+
+is_netmask() {
+  is_ipv4 "$1" || return 1
+  local IFS=.
+  local a b c d
+  read -r a b c d <<< "$1"
+  local n=$(( (10#$a << 24) + (10#$b << 16) + (10#$c << 8) + 10#$d ))
+  if (( n == 0 )); then
+    return 1
+  fi
+  local seen0=0 i=31 bit
+  while (( i >= 0 )); do
+    bit=$(( (n >> i) & 1 ))
+    if (( bit == 0 )); then
+      seen0=1
+    elif (( seen0 == 1 )); then
+      return 1
+    fi
+    i=$((i - 1))
+  done
+  return 0
+}
+
+mask_to_prefix() {
+  local IFS=.
+  local a b c d
+  read -r a b c d <<< "$1"
+  local n=$(( (10#$a << 24) + (10#$b << 16) + (10#$c << 8) + 10#$d ))
+  local bits=0 i=31 bit
+  while (( i >= 0 )); do
+    bit=$(( (n >> i) & 1 ))
+    if (( bit == 1 )); then
+      bits=$((bits + 1))
+    else
+      break
+    fi
+    i=$((i - 1))
+  done
+  printf '%s\n' "$bits"
+}
+
+prefix_to_mask() {
+  local p=$1 n=0 i=0
+  while (( i < p )); do
+    n=$(( n | (1 << (31 - i)) ))
+    i=$((i + 1))
+  done
+  printf '%d.%d.%d.%d\n' \
+    $(( (n >> 24) & 255 )) \
+    $(( (n >> 16) & 255 )) \
+    $(( (n >> 8) & 255 )) \
+    $(( n & 255 ))
+}
+
+split_csv() {
+  local s=$1 tok
+  s=${s//,/ }
+  while [[ -n "$s" ]]; do
+    s=${s#"${s%%[![:space:]]*}"}
+    [[ -z "$s" ]] && break
+    tok=${s%%[[:space:]]*}
+    printf '%s\n' "$tok"
+    if [[ "$s" == "$tok" ]]; then
+      break
+    fi
+    s=${s#"$tok"}
+  done
+}
+
+first_wired() {
+  local p base
+  for p in /sys/class/net/eth* /sys/class/net/en*; do
+    [[ -e "$p" ]] || continue
+    base=$(basename "$p")
+    case "$base" in
+      eth*|en*) printf '%s\n' "$base"; return 0 ;;
+    esac
+  done
+  return 1
+}
+
+first_wifi() {
+  local p base
+  for p in /sys/class/net/*; do
+    [[ -d "$p/wireless" ]] || continue
+    base=$(basename "$p")
+    [[ "$base" =~ ^[A-Za-z0-9_.:-]+$ ]] || continue
+    printf '%s\n' "$base"
+    return 0
+  done
+  return 1
+}
+
+kv() {
+  local k=$1 v=$2
+  v=${v//$'\n'/}
+  v=${v//$'\r'/}
+  printf '%s=%s\n' "$k" "$v"
+}
+
+read_dropin() {
+  dd_name="" dd_policy="" dd_method="" dd_addr="" dd_prefix="" dd_gw="" dd_dns=""
+  dd_dhcp=""
+  [[ -f "$NET_FILE" ]] || return 1
+  local line key val
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line=${line%$'\r'}
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" != *=* ]] && continue
+    key=${line%%=*}
+    val=${line#*=}
+    key=${key#"${key%%[![:space:]]*}"}
+    key=${key%"${key##*[![:space:]]}"}
+    val=${val#"${val%%[![:space:]]*}"}
+    val=${val%"${val##*[![:space:]]}"}
+    case "$key" in
+      Name) [[ -z "$dd_name" ]] && dd_name=$val ;;
+      ActivationPolicy) dd_policy=$val ;;
+      DHCP) dd_dhcp=$val ;;
+      Address)
+        if [[ -z "$dd_addr" ]]; then
+          local tok=${val%% *}
+          dd_addr=${tok%%/*}
+          if [[ "$tok" == */* ]]; then
+            dd_prefix=${tok##*/}
+          fi
+        fi
+        ;;
+      Gateway) [[ -z "$dd_gw" ]] && dd_gw=$val ;;
+      DNS)
+        val=${val// /,}
+        if [[ -z "$dd_dns" ]]; then
+          dd_dns=$val
+        else
+          dd_dns="${dd_dns},${val}"
+        fi
+        ;;
+    esac
+  done < "$NET_FILE"
+  case "$dd_dhcp" in
+    yes|ipv4|true) dd_method=dhcp ;;
+    *)
+      if [[ -n "$dd_addr" ]]; then
+        dd_method=static
+      fi
+      ;;
+  esac
+  return 0
+}
+
+wifi_power_state() {
+  local d typ soft hard any=0 powered=0
+  for d in /sys/class/rfkill/rfkill*; do
+    [[ -e "$d/type" ]] || continue
+    typ=$(tr -d '[:space:]' < "$d/type" 2>/dev/null || true)
+    [[ "$typ" == "wlan" || "$typ" == "wifi" ]] || continue
+    any=1
+    soft=$(tr -d '[:space:]' < "$d/soft" 2>/dev/null || echo 1)
+    hard=$(tr -d '[:space:]' < "$d/hard" 2>/dev/null || echo 1)
+    if [[ "$soft" == "0" && "$hard" == "0" ]]; then
+      powered=1
+    fi
+  done
+  if [[ "$any" -eq 0 ]]; then
+    if first_wifi >/dev/null 2>&1; then
+      printf '1\n'
+    else
+      printf '0\n'
+    fi
+    return 0
+  fi
+  printf '%s\n' "$powered"
+}
+
+wifi_ssid() {
+  local dev=$1 ssid=""
+  if command -v iwctl >/dev/null 2>&1; then
+    ssid=$(iwctl station "$dev" show 2>/dev/null | awk '
+      /Connected network/ {
+        sub(/.*Connected network[[:space:]]+/, "")
+        gsub(/\r/, "")
+        print
+        exit
+      }
+    ' || true)
+  fi
+  if [[ -z "$ssid" ]] && command -v iw >/dev/null 2>&1; then
+    ssid=$(iw dev "$dev" link 2>/dev/null | awk -F'SSID: ' '/SSID:/ {print $2; exit}' || true)
+  fi
+  printf '%s\n' "$ssid"
+}
+
+print_status() {
+  local iface="" up=0 method="" address="" netmask="" gateway="" dns=""
+  local carrier oper wdev
+  iface=$(first_wired || true)
+  if [[ -n "$iface" ]]; then
+    if [[ -r "/sys/class/net/$iface/carrier" ]]; then
+      carrier=$(tr -d '[:space:]' < "/sys/class/net/$iface/carrier" 2>/dev/null || true)
+      if [[ "$carrier" == "1" ]]; then
+        up=1
+      fi
+    else
+      oper=$(tr -d '[:space:]' < "/sys/class/net/$iface/operstate" 2>/dev/null || true)
+      if [[ "$oper" == "up" ]]; then
+        up=1
+      fi
+    fi
+    local cidr pref
+    cidr=$(ip -4 -o addr show dev "$iface" scope global 2>/dev/null | awk '{print $4; exit}' || true)
+    if [[ -z "$cidr" ]]; then
+      cidr=$(ip -4 -o addr show dev "$iface" 2>/dev/null | awk '{print $4; exit}' || true)
+    fi
+    if [[ -n "$cidr" && "$cidr" == */* ]]; then
+      address=${cidr%%/*}
+      pref=${cidr##*/}
+      if [[ "$pref" =~ ^[0-9]+$ ]] && (( 10#$pref >= 1 && 10#$pref <= 32 )); then
+        netmask=$(prefix_to_mask "$((10#$pref))")
+      fi
+    fi
+    gateway=$(ip -4 route show default dev "$iface" 2>/dev/null | awk '{
+      for (i = 1; i <= NF; i++) if ($i == "via") { print $(i + 1); exit }
+    }' || true)
+    read_dropin || true
+    if [[ "$dd_method" == "dhcp" || "$dd_method" == "static" ]]; then
+      method=$dd_method
+    elif ip -4 -o addr show dev "$iface" scope global 2>/dev/null | grep -q ' dynamic '; then
+      method=dhcp
+    elif [[ -n "$address" ]]; then
+      method=static
+    else
+      method=dhcp
+    fi
+    if [[ -z "$address" && "$dd_method" == "static" ]]; then
+      address=$dd_addr
+      if [[ "$dd_prefix" =~ ^[0-9]+$ ]] && (( 10#$dd_prefix >= 1 && 10#$dd_prefix <= 32 )); then
+        netmask=$(prefix_to_mask "$((10#$dd_prefix))")
+      fi
+    fi
+    if [[ -z "$gateway" ]]; then
+      gateway=$dd_gw
+    fi
+    if [[ -n "$dd_dns" ]]; then
+      dns=$dd_dns
+    fi
+    if [[ -z "$dns" ]] && command -v resolvectl >/dev/null 2>&1; then
+      dns=$(resolvectl dns "$iface" 2>/dev/null | awk '
+        {
+          line = $0
+          sub(/^.*\):[[:space:]]*/, "", line)
+          n = split(line, a, /[[:space:]]+/)
+          out = ""
+          for (i = 1; i <= n; i++) {
+            if (a[i] ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/)
+              out = (out == "" ? a[i] : out "," a[i])
+          }
+          if (out != "") { print out; exit }
+        }
+      ' || true)
+    fi
+    if [[ -z "$dns" && -r /etc/resolv.conf ]]; then
+      dns=$(awk '$1 == "nameserver" && $2 !~ /^127\./ { print $2; exit }' /etc/resolv.conf || true)
+    fi
+  fi
+  wdev=$(first_wifi || true)
+  local powered ssid=""
+  powered=$(wifi_power_state)
+  if [[ -n "$wdev" ]]; then
+    ssid=$(wifi_ssid "$wdev")
+  fi
+  kv wired_iface "$iface"
+  kv wired_up "$up"
+  kv method "$method"
+  kv address "$address"
+  kv netmask "$netmask"
+  kv gateway "$gateway"
+  kv dns "$dns"
+  kv wifi_powered "$powered"
+  kv wifi_ssid "$ssid"
+}
+
+validate_dns_list() {
+  local mode=$1 raw=$2 item ok=0 code=2
+  if [[ "$mode" != "ipv4" ]]; then
+    code=1
+  fi
+  while IFS= read -r item; do
+    [[ -n "$item" ]] || continue
+    if is_ipv4 "$item"; then
+      ok=1
+      continue
+    fi
+    if [[ "$mode" == "keep" && "$item" =~ ^[A-Za-z0-9._:-]+$ ]]; then
+      ok=1
+      continue
+    fi
+    echo "invalid dns: $item" >&2
+    exit "$code"
+  done < <(split_csv "$raw")
+  if [[ "$ok" -ne 1 ]]; then
+    echo "invalid dns" >&2
+    exit "$code"
+  fi
+}
+
+validate_static_fields() {
+  is_ipv4 "$1" || { echo "invalid address: $1" >&2; exit 2; }
+  is_netmask "$2" || { echo "invalid netmask: $2" >&2; exit 2; }
+  is_ipv4 "$3" || { echo "invalid gateway: $3" >&2; exit 2; }
+  validate_dns_list ipv4 "$4"
+}
+
+reload_networkd() {
+  local iface=$1 policy=$2
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN ip link set $iface $policy"
+    echo "DRY_RUN networkctl reload"
+    if [[ "$policy" == "up" ]]; then
+      echo "DRY_RUN networkctl reconfigure $iface || systemctl restart systemd-networkd"
+    else
+      echo "DRY_RUN networkctl down $iface || systemctl restart systemd-networkd"
+    fi
+    return 0
+  fi
+  if [[ "$policy" == "up" ]]; then
+    ip link set "$iface" up 2>/dev/null || true
+  fi
+  if command -v networkctl >/dev/null 2>&1 && networkctl reload >/dev/null 2>&1; then
+    if [[ "$policy" == "up" ]]; then
+      if ! networkctl reconfigure "$iface" >/dev/null 2>&1; then
+        systemctl restart systemd-networkd >/dev/null 2>&1 || true
+      fi
+      networkctl up "$iface" >/dev/null 2>&1 || true
+    else
+      networkctl down "$iface" >/dev/null 2>&1 || true
+    fi
+  else
+    systemctl restart systemd-networkd >/dev/null 2>&1 || true
+  fi
+  if [[ "$policy" == "down" ]]; then
+    ip link set "$iface" down 2>/dev/null || true
+  fi
+}
+
+apply_wired() {
+  local iface policy method addr prefix gw dns
+  read_dropin || true
+  iface=""
+  if [[ -n "$dd_name" && "$dd_name" =~ ^[A-Za-z0-9_.:-]+$ && -d "/sys/class/net/$dd_name" ]]; then
+    case "$dd_name" in
+      eth*|en*) iface=$dd_name ;;
+    esac
+  fi
+  if [[ -z "$iface" ]]; then
+    iface=$(first_wired || true)
+  fi
+  if [[ -z "$iface" ]]; then
+    echo "no ethernet interface" >&2
+    exit 1
+  fi
+  case "$dd_policy" in
+    down|always-down) policy=down ;;
+    *) policy=up ;;
+  esac
+  method=${dd_method:-dhcp}
+  addr=$dd_addr
+  prefix=$dd_prefix
+  gw=$dd_gw
+  dns=$dd_dns
+
+  if [[ -n "${opt_wired:-}" ]]; then
+    if [[ "$opt_wired" == "on" ]]; then
+      policy=up
+    else
+      policy=down
+    fi
+  fi
+  if [[ -n "${opt_method:-}" ]]; then
+    method=$opt_method
+  fi
+  if [[ "${opt_static:-0}" -eq 1 || -n "${opt_address:-}" ]]; then
+    method=static
+    addr=$opt_address
+    prefix=$(mask_to_prefix "$opt_netmask")
+    gw=$opt_gateway
+    dns=$opt_dns
+  fi
+  if [[ "$method" == "static" ]]; then
+    if [[ -z "$addr" || -z "$prefix" || -z "$gw" || -z "$dns" ]]; then
+      echo "static requires --address --netmask --gateway --dns" >&2
+      exit 2
+    fi
+    if [[ -n "${opt_address:-}" ]]; then
+      validate_static_fields "$addr" "$opt_netmask" "$gw" "$dns"
+      prefix=$(mask_to_prefix "$opt_netmask")
+    else
+      is_ipv4 "$addr" || { echo "existing static address is invalid" >&2; exit 1; }
+      [[ "$prefix" =~ ^([1-9]|[12][0-9]|3[0-2])$ ]] || { echo "existing static prefix is invalid" >&2; exit 1; }
+      is_ipv4 "$gw" || { echo "existing static gateway is invalid" >&2; exit 1; }
+      validate_dns_list keep "$dns"
+    fi
+  fi
+
+  local -a lines=()
+  lines+=("# Managed by thinos-net.")
+  lines+=("[Match]")
+  lines+=("Name=$iface")
+  lines+=("")
+  lines+=("[Link]")
+  lines+=("ActivationPolicy=$policy")
+  lines+=("")
+  lines+=("[Network]")
+  if [[ "$method" == "dhcp" ]]; then
+    lines+=("DHCP=yes")
+  else
+    lines+=("DHCP=no")
+    lines+=("Address=${addr}/${prefix}")
+    lines+=("Gateway=$gw")
+    lines+=("LinkLocalAddressing=no")
+    lines+=("IPv6AcceptRA=no")
+    local item
+    while IFS= read -r item; do
+      [[ -n "$item" ]] || continue
+      lines+=("DNS=$item")
+    done < <(split_csv "$dns")
+  fi
+
+  if [[ "$dry" -eq 1 ]]; then
+    if [[ "$method" == "dhcp" ]]; then
+      echo "DRY_RUN network file=$NET_FILE iface=$iface policy=$policy method=dhcp"
+    else
+      echo "DRY_RUN network file=$NET_FILE iface=$iface policy=$policy method=static address=${addr}/${prefix} gateway=$gw dns=$dns"
+    fi
+  else
+    if ! mkdir -p /etc/systemd/network 2>/dev/null; then
+      echo "cannot create /etc/systemd/network (need root)" >&2
+      exit 1
+    fi
+    local tmp
+    tmp=$(mktemp /etc/systemd/network/.10-thinos-wired.XXXXXX)
+    if ! printf '%s\n' "${lines[@]}" > "$tmp"; then
+      rm -f "$tmp"
+      echo "cannot write $NET_FILE" >&2
+      exit 1
+    fi
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$NET_FILE"
+    log info "wired iface=$iface policy=$policy method=$method"
+  fi
+  reload_networkd "$iface" "$policy"
+}
+
+apply_wifi() {
+  local on=$1 phy base
+  if [[ "$on" != "on" && "$on" != "off" ]]; then
+    echo "invalid wifi state: $on" >&2
+    exit 2
+  fi
+  if [[ "$dry" -eq 1 ]]; then
+    if [[ "$on" == "on" ]]; then
+      echo "DRY_RUN rfkill unblock wifi"
+      echo "DRY_RUN rfkill unblock wlan"
+      echo "DRY_RUN systemctl start iwd"
+      echo "DRY_RUN iwctl adapter Powered on"
+    else
+      echo "DRY_RUN iwctl adapter Powered off"
+      echo "DRY_RUN rfkill block wifi"
+      echo "DRY_RUN rfkill block wlan"
+    fi
+    return 0
+  fi
+  if ! command -v rfkill >/dev/null 2>&1 && ! command -v iwctl >/dev/null 2>&1; then
+    echo "rfkill and iwctl not available" >&2
+    exit 1
+  fi
+  if [[ "$on" == "on" ]]; then
+    if command -v rfkill >/dev/null 2>&1; then
+      rfkill unblock wifi 2>/dev/null || true
+      rfkill unblock wlan 2>/dev/null || true
+    fi
+    if [[ -f /lib/systemd/system/iwd.service || -f /usr/lib/systemd/system/iwd.service ]]; then
+      systemctl start iwd >/dev/null 2>&1 || true
+    fi
+    if command -v iwctl >/dev/null 2>&1; then
+      for phy in /sys/class/ieee80211/*; do
+        [[ -e "$phy" ]] || continue
+        base=$(basename "$phy")
+        [[ "$base" =~ ^phy[0-9]+$ ]] || continue
+        iwctl adapter "$base" set-property Powered on >/dev/null 2>&1 || true
+      done
+    fi
+  else
+    if command -v iwctl >/dev/null 2>&1; then
+      for phy in /sys/class/ieee80211/*; do
+        [[ -e "$phy" ]] || continue
+        base=$(basename "$phy")
+        [[ "$base" =~ ^phy[0-9]+$ ]] || continue
+        iwctl adapter "$base" set-property Powered off >/dev/null 2>&1 || true
+      done
+    fi
+    if command -v rfkill >/dev/null 2>&1; then
+      rfkill block wifi 2>/dev/null || true
+      rfkill block wlan 2>/dev/null || true
+    fi
+  fi
+  log info "wifi=$on"
+}
+
+wifi_scan() {
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN iwctl station scan"
+    echo "DRY_RUN iwctl station get-networks"
+    return 0
+  fi
+  if ! command -v iwctl >/dev/null 2>&1; then
+    echo "iwctl not available" >&2
+    exit 1
+  fi
+  local devs=() p base
+  for p in /sys/class/net/*; do
+    [[ -d "$p/wireless" ]] || continue
+    base=$(basename "$p")
+    [[ "$base" =~ ^[A-Za-z0-9_.:-]+$ ]] || continue
+    devs+=("$base")
+  done
+  if ((${#devs[@]} == 0)); then
+    echo "no wifi interface" >&2
+    exit 1
+  fi
+  local dev ok=0
+  for dev in "${devs[@]}"; do
+    if iwctl station "$dev" scan >/dev/null 2>&1; then
+      ok=1
+    fi
+  done
+  if [[ "$ok" -eq 0 ]]; then
+    echo "wifi scan failed" >&2
+    exit 1
+  fi
+  sleep 2
+  local raw
+  raw=$(
+    for dev in "${devs[@]}"; do
+      iwctl station "$dev" get-networks 2>/dev/null || true
+    done
+  )
+  printf '%s\n' "$raw" | awk '
+    function ltrim(s) { sub(/^[ \t]+/, "", s); return s }
+    function rtrim(s) { sub(/[ \t]+$/, "", s); return s }
+    BEGIN { lines = 0 }
+    /^[[:space:]]*-+$/ { lines++; next }
+    lines == 1 { header = $0; next }
+    lines < 2 { next }
+    {
+      line = $0
+      sub(/^[[:space:]]*>/, "", line)
+      line = ltrim(line)
+      if (header ~ /Signal/)
+        sub(/[[:space:]]+(psk|open|8021x|wep)[[:space:]]+[^[:space:]]+[[:space:]]*$/, "", line)
+      else
+        sub(/[[:space:]]+(psk|open|8021x|wep)[[:space:]]*$/, "", line)
+      line = rtrim(line)
+      if (line == "" || line ~ /^(Network name|Available networks)$/) next
+      if (!seen[line]++) print line
+    }
+  '
+}
+
+need_val() {
+  local opt=$1
+  if [[ $# -lt 2 || -z "${2:-}" || "${2:-}" == --* ]]; then
+    echo "missing value for $opt" >&2
+    exit 2
+  fi
+}
+
+opt_status=0
+opt_scan=0
+opt_wired=""
+opt_method=""
+opt_static=0
+opt_address=""
+opt_netmask=""
+opt_gateway=""
+opt_dns=""
+opt_wifi=""
+dd_name="" dd_policy="" dd_method="" dd_addr="" dd_prefix="" dd_gw="" dd_dns="" dd_dhcp=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry=1; shift ;;
+    --help|-h) usage; exit 0 ;;
+    --status) opt_status=1; shift ;;
+    --wifi-scan) opt_scan=1; shift ;;
+    --wired)
+      need_val "$@"
+      case "$2" in
+        on|off) opt_wired=$2 ;;
+        *) echo "invalid wired state: $2" >&2; exit 2 ;;
+      esac
+      shift 2
+      ;;
+    --method)
+      need_val "$@"
+      case "$2" in
+        dhcp|static) opt_method=$2 ;;
+        *) echo "invalid method: $2" >&2; exit 2 ;;
+      esac
+      shift 2
+      ;;
+    --static) opt_static=1; shift ;;
+    --address) need_val "$@"; opt_address=$2; shift 2 ;;
+    --netmask) need_val "$@"; opt_netmask=$2; shift 2 ;;
+    --gateway) need_val "$@"; opt_gateway=$2; shift 2 ;;
+    --dns) need_val "$@"; opt_dns=$2; shift 2 ;;
+    --wifi)
+      need_val "$@"
+      case "$2" in
+        on|off) opt_wifi=$2 ;;
+        *) echo "invalid wifi state: $2" >&2; exit 2 ;;
+      esac
+      shift 2
+      ;;
+    *)
+      echo "unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ "$opt_method" == "dhcp" && ( "$opt_static" -eq 1 || -n "$opt_address" || -n "$opt_netmask" || -n "$opt_gateway" || -n "$opt_dns" ) ]]; then
+  echo "cannot combine --method dhcp with static address options" >&2
+  exit 2
+fi
+if [[ -n "$opt_address" || -n "$opt_netmask" || -n "$opt_gateway" || -n "$opt_dns" || "$opt_static" -eq 1 ]]; then
+  if [[ "$opt_static" -ne 1 && "$opt_method" != "static" ]]; then
+    echo "address options require --static or --method static" >&2
+    exit 2
+  fi
+  if [[ -z "$opt_address" || -z "$opt_netmask" || -z "$opt_gateway" || -z "$opt_dns" ]]; then
+    echo "--static requires --address, --netmask, --gateway, and --dns" >&2
+    exit 2
+  fi
+  validate_static_fields "$opt_address" "$opt_netmask" "$opt_gateway" "$opt_dns"
+fi
+
+want_net=0
+if [[ -n "$opt_wired" || -n "$opt_method" || "$opt_static" -eq 1 ]]; then
+  want_net=1
+fi
+if [[ "$want_net" -eq 0 && -z "$opt_wifi" && "$opt_status" -eq 0 && "$opt_scan" -eq 0 ]]; then
+  usage >&2
+  exit 2
+fi
+
+if [[ "$want_net" -eq 1 ]]; then
+  apply_wired
+fi
+if [[ -n "$opt_wifi" ]]; then
+  apply_wifi "$opt_wifi"
+fi
+if [[ "$opt_scan" -eq 1 ]]; then
+  wifi_scan
+fi
+if [[ "$opt_status" -eq 1 ]]; then
+  print_status
+fi
+exit 0

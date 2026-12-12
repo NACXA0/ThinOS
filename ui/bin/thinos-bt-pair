@@ -1,17 +1,56 @@
 #!/bin/bash
 set -euo pipefail
+export LC_ALL=C
 # shellcheck source=../lib/common.sh
 source /usr/local/thinos/lib/common.sh 2>/dev/null || source "$(dirname "$0")/../lib/common.sh"
 
-scan_devices() {
-  if ! command -v bluetoothctl >/dev/null; then
+dry=0
+
+usage() {
+  cat <<'EOF'
+Usage: thinos-bt-pair [--dry-run] --scan
+       thinos-bt-pair [--dry-run] --pair MAC
+       thinos-bt-pair [--dry-run] --list
+       thinos-bt-pair [--dry-run] --connect MAC
+       thinos-bt-pair [--dry-run] --disconnect MAC
+       thinos-bt-pair [--dry-run] --remove MAC
+       thinos-bt-pair [--dry-run] --power on|off
+       thinos-bt-pair
+List format: MAC|NAME|connected|paired (connected and paired are 1 or 0).
+Without arguments, scan and prompt to pair.
+EOF
+}
+
+is_mac() {
+  [[ "$1" =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]]
+}
+
+need_val() {
+  local opt=$1
+  if [[ $# -lt 2 || -z "${2:-}" || "${2:-}" == --* ]]; then
+    echo "missing value for $opt" >&2
+    exit 2
+  fi
+}
+
+require_bt() {
+  if ! command -v bluetoothctl >/dev/null 2>&1; then
     echo "ERROR: no bluetoothctl" >&2
-    return 1
+    exit 1
   fi
   if ! systemctl is-active --quiet bluetooth; then
     echo "ERROR: bluetooth inactive" >&2
-    return 1
+    exit 1
   fi
+}
+
+scan_devices() {
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN bluetoothctl power on"
+    echo "DRY_RUN bluetoothctl scan on"
+    return 0
+  fi
+  require_bt
   bluetoothctl power on >/dev/null 2>&1 || true
   bluetoothctl agent on >/dev/null 2>&1 || true
   bluetoothctl default-agent >/dev/null 2>&1 || true
@@ -20,42 +59,204 @@ scan_devices() {
   sleep 8
   bluetoothctl scan off >/dev/null 2>&1 || true
   kill "$scan_pid" 2>/dev/null || true
+  wait "$scan_pid" 2>/dev/null || true
   bluetoothctl devices | awk '{mac=$2; $1=""; $2=""; name=$0; gsub(/^ /, "", name); print mac "|" name}'
 }
 
 pair_device() {
   local mac=$1
+  is_mac "$mac" || { echo "invalid MAC: $mac" >&2; exit 2; }
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN bluetoothctl pair $mac"
+    echo "DRY_RUN bluetoothctl trust $mac"
+    echo "DRY_RUN bluetoothctl connect $mac"
+    return 0
+  fi
+  require_bt
   bluetoothctl pair "$mac" || true
   bluetoothctl trust "$mac" || true
   bluetoothctl connect "$mac" || true
   echo "OK $mac"
 }
 
-case "${1:-}" in
-  --scan)
-    scan_devices
-    ;;
-  --pair)
-    [[ -n "${2:-}" ]] || { echo "Usage: thinos-bt-pair --pair MAC" >&2; exit 2; }
-    pair_device "$2"
-    ;;
-  *)
-    # Interactive fallback for text path
-    mapfile -t devices < <(scan_devices || true)
-    if ((${#devices[@]} == 0)); then
-      msg_box "蓝牙" "未发现设备。"
-      exit 0
+list_paired() {
+  require_bt
+  local line mac info connected paired name alias
+  while IFS= read -r line; do
+    [[ "$line" == Device\ * ]] || continue
+    mac=${line#Device }
+    mac=${mac%% *}
+    is_mac "$mac" || continue
+    info=$(bluetoothctl info "$mac" 2>/dev/null || true)
+    paired=0
+    connected=0
+    if printf '%s\n' "$info" | grep -Eq '^[[:space:]]*Paired:[[:space:]]*yes[[:space:]]*$'; then
+      paired=1
     fi
-    printf '设备列表:\n' >&2
-    local i=0
-    for d in "${devices[@]}"; do
-      echo "  [$i] $d" >&2
-      i=$((i + 1))
-    done
-    echo -n "输入序号: " >&2
-    local idx
-    read -r idx || exit 0
-    local choice=${devices[$idx]}
-    pair_device "${choice%%|*}"
+    if [[ "$paired" -ne 1 ]]; then
+      continue
+    fi
+    if printf '%s\n' "$info" | grep -Eq '^[[:space:]]*Connected:[[:space:]]*yes[[:space:]]*$'; then
+      connected=1
+    fi
+    alias=$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*Alias:[[:space:]]*//p' | head -n 1 || true)
+    name=$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*Name:[[:space:]]*//p' | head -n 1 || true)
+    if [[ -n "$alias" ]]; then
+      name=$alias
+    fi
+    if [[ -z "$name" ]]; then
+      name=${line#Device }
+      name=${name#"$mac"}
+      name=${name#"${name%%[![:space:]]*}"}
+    fi
+    name=${name//$'\r'/}
+    name=${name//$'\n'/}
+    name=${name//|/}
+    name=${name#"${name%%[![:space:]]*}"}
+    name=${name%"${name##*[![:space:]]}"}
+    printf '%s|%s|%s|%s\n' "$mac" "$name" "$connected" "$paired"
+  done < <(bluetoothctl devices 2>/dev/null || true)
+}
+
+bt_simple() {
+  local cmd=$1 mac=$2
+  is_mac "$mac" || { echo "invalid MAC: $mac" >&2; exit 2; }
+  case "$cmd" in
+    connect|disconnect|remove) ;;
+    *) echo "invalid bluetooth command" >&2; exit 2 ;;
+  esac
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN bluetoothctl $cmd $mac"
+    return 0
+  fi
+  require_bt
+  bluetoothctl "$cmd" "$mac"
+}
+
+apply_power() {
+  local on=$1
+  case "$on" in
+    on|off) ;;
+    *) echo "invalid power: $on" >&2; exit 2 ;;
+  esac
+  if [[ "$dry" -eq 1 ]]; then
+    if [[ "$on" == "on" ]]; then
+      echo "DRY_RUN systemctl start bluetooth"
+    fi
+    echo "DRY_RUN bluetoothctl power $on"
+    return 0
+  fi
+  if ! command -v bluetoothctl >/dev/null 2>&1; then
+    echo "ERROR: no bluetoothctl" >&2
+    exit 1
+  fi
+  if [[ "$on" == "on" ]]; then
+    systemctl start bluetooth
+  elif ! systemctl is-active --quiet bluetooth; then
+    echo "ERROR: bluetooth inactive" >&2
+    exit 1
+  fi
+  bluetoothctl power "$on"
+}
+
+interactive_pair() {
+  local devices=() i=0 idx choice
+  mapfile -t devices < <(scan_devices || true)
+  if ((${#devices[@]} == 0)); then
+    msg_box "蓝牙" "未发现设备。"
+    exit 0
+  fi
+  printf '设备列表:\n' >&2
+  for choice in "${devices[@]}"; do
+    echo "  [$i] $choice" >&2
+    i=$((i + 1))
+  done
+  echo -n "输入序号: " >&2
+  read -r idx || exit 0
+  if [[ ! "$idx" =~ ^[0-9]+$ ]]; then
+    echo "invalid index" >&2
+    exit 2
+  fi
+  choice=${devices[$idx]:-}
+  if [[ -z "$choice" ]]; then
+    echo "invalid index" >&2
+    exit 2
+  fi
+  pair_device "${choice%%|*}"
+}
+
+action=""
+mac=""
+power=""
+
+set_action() {
+  if [[ -n "$action" ]]; then
+    echo "conflicting options" >&2
+    exit 2
+  fi
+  action=$1
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry=1; shift ;;
+    --help|-h) usage; exit 0 ;;
+    --scan) set_action scan; shift ;;
+    --list) set_action list; shift ;;
+    --pair)
+      need_val "$@"
+      set_action pair
+      mac=$2
+      shift 2
+      ;;
+    --connect)
+      need_val "$@"
+      set_action connect
+      mac=$2
+      shift 2
+      ;;
+    --disconnect)
+      need_val "$@"
+      set_action disconnect
+      mac=$2
+      shift 2
+      ;;
+    --remove)
+      need_val "$@"
+      set_action remove
+      mac=$2
+      shift 2
+      ;;
+    --power)
+      need_val "$@"
+      case "$2" in
+        on|off) power=$2 ;;
+        *) echo "invalid power: $2" >&2; exit 2 ;;
+      esac
+      set_action power
+      shift 2
+      ;;
+    *)
+      echo "unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+case "$action" in
+  "")
+    if [[ "$dry" -eq 1 ]]; then
+      usage >&2
+      exit 2
+    fi
+    interactive_pair
     ;;
+  scan) scan_devices ;;
+  list) list_paired ;;
+  pair) pair_device "$mac" ;;
+  connect) bt_simple connect "$mac" ;;
+  disconnect) bt_simple disconnect "$mac" ;;
+  remove) bt_simple remove "$mac" ;;
+  power) apply_power "$power" ;;
 esac
+exit 0

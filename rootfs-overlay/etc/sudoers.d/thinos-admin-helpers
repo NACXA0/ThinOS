@@ -1,0 +1,2 @@
+# Admin panel helpers (argv only; NOPASSWD for thinos session)
+thinos ALL=(root) NOPASSWD: /usr/local/thinos/bin/thinos-net, /usr/local/thinos/bin/thinos-audio, /usr/local/thinos/bin/thinos-display, /usr/local/thinos/bin/thinos-locale, /usr/local/thinos/bin/thinos-time, /usr/local/thinos/bin/thinos-power, /usr/local/thinos/bin/thinos-bt-pair, /usr/local/thinos/bin/thinos-set-hostname

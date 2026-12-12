@@ -31,9 +31,14 @@ cat >/usr/local/bin/thinos-login <<'EOF'
 exec /usr/local/thinos/bin/thinos-login "$@"
 EOF
 chmod 755 /usr/local/bin/thinos-login
-for b in ravada-connect admin-panel thinos-install thinos-bt-pair thinos-fetch-config thinos-set-hostname thinos-exit-session thinos-gui; do
+for b in ravada-connect admin-panel thinos-install thinos-bt-pair thinos-fetch-config \
+  thinos-set-hostname thinos-exit-session thinos-gui thinos-net thinos-audio \
+  thinos-display thinos-locale thinos-time thinos-power; do
   [[ -e "$DST/bin/$b" ]] && ln -sfn "$DST/bin/$b" /usr/local/bin/$b
 done
+if [[ -f /etc/sudoers.d/thinos-admin-helpers ]]; then
+  chmod 440 /etc/sudoers.d/thinos-admin-helpers
+fi
 
 echo "builtin" >/etc/thinos/ui-source
 date -u +%Y-%m-%dT%H:%M:%SZ >/etc/thinos/ui-builtin-stamp

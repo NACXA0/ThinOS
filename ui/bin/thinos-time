@@ -1,0 +1,86 @@
+#!/bin/bash
+set -euo pipefail
+# shellcheck source=../lib/config.sh
+source /usr/local/thinos/lib/config.sh 2>/dev/null || source "$(dirname "$0")/../lib/config.sh"
+
+dry=0
+tz=""
+ntp=""
+ntp_on=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry=1; shift ;;
+    --timezone) tz=${2:-}; shift 2 ;;
+    --ntp) ntp=${2:-}; shift 2 ;;
+    --ntp-enable) ntp_on=1; shift ;;
+    --ntp-disable) ntp_on=0; shift ;;
+    --apply)
+      # Apply from merged config
+      tz=${tz:-$(cfg_get timezone "Asia/Shanghai")}
+      ntp=${ntp:-$(cfg_get ntp "ntp.aliyun.com")}
+      shift
+      ;;
+    --help|-h)
+      echo "Usage: thinos-time [--dry-run] [--timezone TZ] [--ntp HOST] [--ntp-enable|--ntp-disable] [--apply]"
+      exit 0
+      ;;
+    *)
+      echo "unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+apply_tz() {
+  local t=$1
+  [[ -n "$t" ]] || return 0
+  if [[ ! -f "/usr/share/zoneinfo/$t" ]]; then
+    echo "unknown timezone: $t" >&2
+    return 1
+  fi
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN timezone=$t"
+    return 0
+  fi
+  ln -sfn "/usr/share/zoneinfo/$t" /etc/localtime
+  echo "$t" >/etc/timezone
+  timedatectl set-timezone "$t" 2>/dev/null || true
+}
+
+apply_ntp_server() {
+  local host=$1
+  [[ -n "$host" ]] || return 0
+  if [[ ! "$host" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "invalid ntp host: $host" >&2
+    return 1
+  fi
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN ntp=$host"
+    return 0
+  fi
+  mkdir -p /etc/systemd/timesyncd.conf.d
+  cat >/etc/systemd/timesyncd.conf.d/thinos.conf <<EOF
+[Time]
+NTP=$host
+FallbackNTP=pool.ntp.org
+EOF
+  systemctl try-reload-or-restart systemd-timesyncd 2>/dev/null || true
+}
+
+apply_ntp_enable() {
+  local on=$1
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN ntp_enable=$on"
+    return 0
+  fi
+  if [[ "$on" == "1" ]]; then
+    timedatectl set-ntp true 2>/dev/null || true
+  else
+    timedatectl set-ntp false 2>/dev/null || true
+  fi
+}
+
+[[ -n "$tz" ]] && apply_tz "$tz"
+[[ -n "$ntp" ]] && apply_ntp_server "$ntp"
+[[ -n "$ntp_on" ]] && apply_ntp_enable "$ntp_on"
+exit 0

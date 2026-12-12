@@ -1,4 +1,4 @@
-/* ThinOS admin sidebar labels. Order must match tests/admin-ia.labels. */
+/* ThinOS admin sidebar labels. Order must match tests/admin-ia.labels + Penpot. */
 #ifndef THINOS_GUI_ADMIN_NAV_H
 #define THINOS_GUI_ADMIN_NAV_H
 
@@ -7,8 +7,8 @@
 static const char *const ADMIN_NAV_LABELS[ADMIN_NAV_COUNT] = {
     "连接",
     "网络",
-    "USB",
     "蓝牙",
+    "USB",
     "声音",
     "画面",
     "语言与输入",

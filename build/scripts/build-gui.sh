@@ -16,11 +16,14 @@ SRC_IN_ROOT=/opt/thinos-gui-src
 
 mkdir -p "$OUT"
 
-if [[ -x "$OUT/thinos-gui" ]] && [[ "$OUT/thinos-gui" -nt "$REPO/ui/gui/main.c" ]]; then
-  # Rebuild if binary arch mismatches requested ARCH (best-effort via file).
-  if [[ -f "$OUT/thinos-gui.arch" ]] && [[ "$(cat "$OUT/thinos-gui.arch")" == "$ARCH" ]]; then
-    echo "thinos-gui up to date ($ARCH)"
-    exit 0
+if [[ -x "$OUT/thinos-gui" ]]; then
+  newest_src=$(find "$REPO/ui/gui" -type f \( -name '*.c' -o -name '*.h' -o -name 'Makefile' \) -printf '%T@\n' 2>/dev/null | sort -n | tail -1)
+  bin_mtime=$(stat -c '%Y' "$OUT/thinos-gui" 2>/dev/null || echo 0)
+  if [[ -n "$newest_src" ]] && awk "BEGIN {exit !($bin_mtime > $newest_src)}"; then
+    if [[ -f "$OUT/thinos-gui.arch" ]] && [[ "$(cat "$OUT/thinos-gui.arch")" == "$ARCH" ]]; then
+      echo "thinos-gui up to date ($ARCH)"
+      exit 0
+    fi
   fi
 fi
 

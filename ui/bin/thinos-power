@@ -1,0 +1,59 @@
+#!/bin/bash
+set -euo pipefail
+# shellcheck source=../lib/common.sh
+source /usr/local/thinos/lib/common.sh 2>/dev/null || source "$(dirname "$0")/../lib/common.sh"
+
+dry=0
+usage() {
+  cat <<'EOF'
+Usage: thinos-power [--dry-run] --suspend-minutes N
+       thinos-power [--dry-run] --lid-lock on|off
+N=0 masks suspend/sleep; N>0 unmasks them (hibernate stays masked).
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry=1; shift ;;
+    --help|-h) usage; exit 0 ;;
+    --suspend-minutes)
+      n=${2:-}
+      [[ -n "$n" && "$n" =~ ^[0-9]+$ ]] || { echo "bad minutes" >&2; exit 2; }
+      shift 2
+      if [[ "$dry" -eq 1 ]]; then
+        echo "DRY_RUN suspend_minutes=$n"
+        exit 0
+      fi
+      if [[ "$n" -gt 0 ]]; then
+        systemctl unmask suspend.target sleep.target 2>/dev/null || true
+      else
+        systemctl mask suspend.target sleep.target 2>/dev/null || true
+      fi
+      exit 0
+      ;;
+    --lid-lock)
+      on=${2:-}
+      [[ "$on" == on || "$on" == off ]] || { echo "need on|off" >&2; exit 2; }
+      shift 2
+      if [[ "$dry" -eq 1 ]]; then
+        echo "DRY_RUN lid_lock=$on"
+        exit 0
+      fi
+      mkdir -p /etc/systemd/logind.conf.d
+      if [[ "$on" == on ]]; then
+        printf '%s\n' '[Login]' 'HandleLidSwitch=lock' >/etc/systemd/logind.conf.d/thinos-lid.conf
+      else
+        printf '%s\n' '[Login]' 'HandleLidSwitch=ignore' >/etc/systemd/logind.conf.d/thinos-lid.conf
+      fi
+      systemctl try-reload-or-restart systemd-logind 2>/dev/null || true
+      exit 0
+      ;;
+    *)
+      echo "unknown option: $1" >&2
+      usage
+      exit 2
+      ;;
+  esac
+done
+usage
+exit 2

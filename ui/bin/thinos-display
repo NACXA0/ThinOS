@@ -1,0 +1,339 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+# shellcheck source=../lib/common.sh
+source /usr/local/thinos/lib/common.sh 2>/dev/null || source "$(dirname "$0")/../lib/common.sh"
+
+dry=0
+
+usage() {
+  cat <<'EOF'
+Usage: thinos-display [--dry-run] --list-modes [--output NAME]
+       thinos-display [--dry-run] --get [--output NAME]
+       thinos-display [--dry-run] --set-mode WxH [--output NAME]
+       thinos-display [--dry-run] --set-scale 100|125|150 [--output NAME]
+       thinos-display [--dry-run] --get-brightness
+       thinos-display [--dry-run] --set-brightness 0-100
+EOF
+}
+
+need_val() {
+  local opt=$1
+  if [[ $# -lt 2 || -z "${2:-}" || "${2:-}" == --* ]]; then
+    echo "missing value for $opt" >&2
+    exit 2
+  fi
+}
+
+valid_output() {
+  [[ "$1" =~ ^[A-Za-z0-9_.-]+$ ]]
+}
+
+valid_mode() {
+  [[ "$1" =~ ^[0-9]+x[0-9]+i?$ ]]
+}
+
+valid_pct() {
+  [[ "$1" =~ ^[0-9]+$ ]] || return 1
+  (( 10#$1 <= 100 ))
+}
+
+require_xrandr() {
+  if ! command -v xrandr >/dev/null 2>&1; then
+    echo "xrandr not available" >&2
+    exit 1
+  fi
+}
+
+xrandr_text() {
+  local out
+  if ! out=$(xrandr 2>/dev/null); then
+    echo "xrandr failed" >&2
+    exit 1
+  fi
+  printf '%s\n' "$out"
+}
+
+default_output() {
+  local text=$1
+  printf '%s\n' "$text" | awk '
+    $2 == "connected" && index($0, " primary") { print $1; exit }
+    $2 == "connected" && first == "" { first = $1 }
+    $2 == "disconnected" && disc == "" { disc = $1 }
+    END {
+      if (first != "") print first
+      else if (disc != "") print disc
+    }
+  '
+}
+
+output_known() {
+  local text=$1 output=$2
+  printf '%s\n' "$text" | awk -v o="$output" '$1 == o { found = 1 } END { exit !found }'
+}
+
+list_modes() {
+  local text=$1 output=$2
+  printf '%s\n' "$text" | awk -v out="$output" '
+    $1 == out { on = 1; next }
+    on && /^[^[:space:]]/ { exit }
+    on && $1 ~ /^[0-9]+x[0-9]+i?$/ { if (!seen[$1]++) print $1 }
+  '
+}
+
+current_mode() {
+  local text=$1 output=$2
+  printf '%s\n' "$text" | awk -v out="$output" '
+    $1 == out {
+      on = 1
+      for (i = 1; i <= NF; i++) {
+        if ($i ~ /^[0-9]+x[0-9]+i?\+/) {
+          split($i, a, "+")
+          print a[1]
+          exit
+        }
+      }
+      next
+    }
+    on && /^[^[:space:]]/ { exit }
+    on && $1 ~ /^[0-9]+x[0-9]+i?$/ && $0 ~ /\*/ { print $1; exit }
+  '
+}
+
+current_scale() {
+  local output=$1 factor
+  factor=$(xrandr --verbose 2>/dev/null | awk -v out="$output" '
+    $1 == out { on = 1; next }
+    on && /^[^[:space:]]/ { exit }
+    on && $1 == "Transform:" { print $2; exit }
+  ' || true)
+  if [[ -z "$factor" ]]; then
+    printf '100\n'
+    return 0
+  fi
+  awk -v s="$factor" 'BEGIN {
+    s += 0
+    if (s >= 1.375) print 150
+    else if (s >= 1.125) print 125
+    else print 100
+  }'
+}
+
+backlight_dir() {
+  local d base
+  local -a found=()
+  for d in /sys/class/backlight/*; do
+    [[ -f "$d/brightness" && -f "$d/max_brightness" ]] || continue
+    found+=("$d")
+  done
+  if ((${#found[@]} == 0)); then
+    return 1
+  fi
+  local pref
+  for pref in intel_backlight amdgpu_bl0 acpi_video0; do
+    for d in "${found[@]}"; do
+      base=$(basename "$d")
+      if [[ "$base" == "$pref" ]]; then
+        printf '%s\n' "$d"
+        return 0
+      fi
+    done
+  done
+  printf '%s\n' "${found[0]}"
+}
+
+get_brightness() {
+  local dir max cur pct
+  dir=$(backlight_dir) || { echo "no backlight" >&2; exit 1; }
+  max=$(tr -d '[:space:]' < "$dir/max_brightness")
+  cur=$(tr -d '[:space:]' < "$dir/brightness")
+  [[ "$max" =~ ^[0-9]+$ && "$cur" =~ ^[0-9]+$ ]] || { echo "unreadable backlight" >&2; exit 1; }
+  if (( max == 0 )); then
+    printf '0\n'
+    return 0
+  fi
+  pct=$(( (cur * 100 + max / 2) / max ))
+  if (( pct > 100 )); then
+    pct=100
+  fi
+  printf '%s\n' "$pct"
+}
+
+set_brightness() {
+  local pct=$1
+  pct=$((10#$pct))
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN brightness=$pct"
+    return 0
+  fi
+  local dir max val
+  dir=$(backlight_dir) || { echo "no backlight" >&2; exit 1; }
+  max=$(tr -d '[:space:]' < "$dir/max_brightness")
+  [[ "$max" =~ ^[0-9]+$ ]] || { echo "unreadable backlight" >&2; exit 1; }
+  val=$(( pct * max / 100 ))
+  if ! printf '%s\n' "$val" > "$dir/brightness" 2>/dev/null; then
+    echo "cannot set brightness (need root or backlight permissions)" >&2
+    exit 1
+  fi
+  log info "brightness=$pct"
+}
+
+resolve_output() {
+  local text
+  if [[ -n "$opt_output" ]]; then
+    valid_output "$opt_output" || { echo "invalid output: $opt_output" >&2; exit 2; }
+    printf '%s\n' "$opt_output"
+    return 0
+  fi
+  require_xrandr
+  text=$(xrandr_text)
+  local name
+  name=$(default_output "$text")
+  if [[ -z "$name" ]]; then
+    echo "no display output" >&2
+    exit 1
+  fi
+  printf '%s\n' "$name"
+}
+
+apply_xrandr() {
+  local output=$1 mode=$2 scale=$3
+  local factor=""
+  case "$scale" in
+    "") ;;
+    100) factor=1 ;;
+    125) factor=1.25 ;;
+    150) factor=1.5 ;;
+    *) echo "invalid scale: $scale" >&2; exit 2 ;;
+  esac
+  if [[ -n "$mode" ]]; then
+    valid_mode "$mode" || { echo "invalid mode: $mode" >&2; exit 2; }
+  fi
+  local -a args=(--output "$output")
+  if [[ -n "$mode" ]]; then
+    args+=(--mode "$mode")
+  fi
+  if [[ -n "$factor" ]]; then
+    args+=(--scale "$factor")
+  fi
+  if [[ "$dry" -eq 1 ]]; then
+    printf 'DRY_RUN'
+    printf ' %q' xrandr "${args[@]}"
+    printf '\n'
+    return 0
+  fi
+  require_xrandr
+  if ! xrandr "${args[@]}"; then
+    echo "xrandr failed" >&2
+    exit 1
+  fi
+  log info "display output=$output mode=${mode:-} scale=${scale:-}"
+}
+
+opt_list=0
+opt_get=0
+opt_mode=""
+opt_scale=""
+opt_output=""
+opt_get_br=0
+opt_set_br=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry=1; shift ;;
+    --help|-h) usage; exit 0 ;;
+    --list-modes) opt_list=1; shift ;;
+    --get) opt_get=1; shift ;;
+    --set-mode)
+      need_val "$@"
+      valid_mode "$2" || { echo "invalid mode: $2" >&2; exit 2; }
+      opt_mode=$2
+      shift 2
+      ;;
+    --set-scale)
+      need_val "$@"
+      case "$2" in
+        100|125|150) opt_scale=$2 ;;
+        *) echo "invalid scale: $2" >&2; exit 2 ;;
+      esac
+      shift 2
+      ;;
+    --output)
+      need_val "$@"
+      valid_output "$2" || { echo "invalid output: $2" >&2; exit 2; }
+      opt_output=$2
+      shift 2
+      ;;
+    --get-brightness) opt_get_br=1; shift ;;
+    --set-brightness)
+      need_val "$@"
+      valid_pct "$2" || { echo "invalid brightness: $2" >&2; exit 2; }
+      opt_set_br=$2
+      shift 2
+      ;;
+    *)
+      echo "unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ -n "$opt_output" && "$opt_list" -eq 0 && "$opt_get" -eq 0 && -z "$opt_mode" && -z "$opt_scale" ]]; then
+  echo "--output requires --list-modes, --get, --set-mode, or --set-scale" >&2
+  exit 2
+fi
+if [[ "$opt_list" -eq 0 && "$opt_get" -eq 0 && -z "$opt_mode" && -z "$opt_scale" && "$opt_get_br" -eq 0 && -z "$opt_set_br" ]]; then
+  usage >&2
+  exit 2
+fi
+
+need_xr=0
+if [[ "$opt_list" -eq 1 || "$opt_get" -eq 1 ]]; then
+  need_xr=1
+fi
+if [[ -n "$opt_mode" || -n "$opt_scale" ]]; then
+  if [[ "$dry" -eq 0 || -z "$opt_output" ]]; then
+    need_xr=1
+  fi
+fi
+if [[ "$need_xr" -eq 1 ]]; then
+  require_xrandr
+fi
+
+if [[ -n "$opt_mode" || -n "$opt_scale" ]]; then
+  out_name=$(resolve_output)
+  apply_xrandr "$out_name" "$opt_mode" "$opt_scale"
+fi
+if [[ -n "$opt_set_br" ]]; then
+  set_brightness "$opt_set_br"
+fi
+if [[ "$opt_list" -eq 1 || "$opt_get" -eq 1 ]]; then
+  text=$(xrandr_text)
+  if [[ -n "$opt_output" ]]; then
+    out_name=$opt_output
+  else
+    out_name=$(default_output "$text")
+  fi
+  if [[ -z "$out_name" ]]; then
+    echo "no display output" >&2
+    exit 1
+  fi
+  if ! output_known "$text" "$out_name"; then
+    echo "unknown output: $out_name" >&2
+    exit 1
+  fi
+  if [[ "$opt_list" -eq 1 ]]; then
+    list_modes "$text" "$out_name"
+  fi
+  if [[ "$opt_get" -eq 1 ]]; then
+    mode=$(current_mode "$text" "$out_name")
+    scale=$(current_scale "$out_name")
+    printf 'output=%s\n' "$out_name"
+    printf 'mode=%s\n' "$mode"
+    printf 'scale=%s\n' "$scale"
+  fi
+fi
+if [[ "$opt_get_br" -eq 1 ]]; then
+  get_brightness
+fi
+exit 0

@@ -7,7 +7,7 @@ ThinOS 是专为云桌面准备的瘦客户机系统：没有沉重的本机桌�
 ---
 
 <p align="center">
-  <img src="assets/screenshots/01-login.svg" alt="ThinOS 登录界面" width="780" />
+  <img src="assets/screenshots/login.png" alt="ThinOS 登录界面" width="780" />
 </p>
 <p align="center"><sub>开机即达的中文登录界面</sub></p>
 
@@ -18,13 +18,13 @@ ThinOS 是专为云桌面准备的瘦客户机系统：没有沉重的本机桌�
 | **一键进桌面** | 输入账号即可连接 Ravada 云桌面，多台机器时点选磁贴 |
 | **开箱三种启动** | 网启 · 安装 ISO · U 盘镜像，按现场条件选用 |
 | **全内存运行** | 系统在内存中运行，公共终端更干净、更好管 |
-| **中文管理面板** | 装机、蓝牙键鼠/耳机、关机重启，登录屏就能完成 |
-| **场景一键切换** | 办公 / 媒体 / 弱网，普通用户不必理解底层参数 |
+| **中文管理面板** | 网络、外设、声音、画面、电源与装机，登录屏即可配置 |
+| **场景一键切换** | 省流 / 办公 / 设计 / 影音，普通用户不必理解底层参数 |
 
 <p align="center">
-  <img src="assets/screenshots/02-session.svg" alt="云桌面会话" width="780" />
+  <img src="assets/screenshots/connecting.png" alt="连接中" width="780" />
 </p>
-<p align="center"><sub>登录之后，就是完整的远程桌面体验</sub></p>
+<p align="center"><sub>登录之后进入远程桌面会话</sub></p>
 
 ## 三步开始使用
 
@@ -36,7 +36,7 @@ ThinOS 是专为云桌面准备的瘦客户机系统：没有沉重的本机桌�
 本版介绍 → **[ThinOS 0.1 发布说明](docs/release/v0.1.md)** · 交付物与校验 → **[RELEASE.md](RELEASE.md)**
 
 <p align="center">
-  <img src="assets/screenshots/03-machines.svg" alt="多桌面选择" width="780" />
+  <img src="assets/screenshots/vm_select.png" alt="多桌面选择" width="780" />
 </p>
 <p align="center"><sub>多桌面时，选一台即可进入</sub></p>
 
@@ -48,9 +48,23 @@ ThinOS 是专为云桌面准备的瘦客户机系统：没有沉重的本机桌�
 - **改公司 VDI 地址** — 由管理员下发配置，终端自动跟随  
 
 <p align="center">
-  <img src="assets/screenshots/04-admin.svg" alt="管理面板" width="780" />
+  <img src="assets/screenshots/admin-connect.png" alt="管理面板" width="780" />
 </p>
 <p align="center"><sub>装机与外设，都在中文管理面板里</sub></p>
+
+<p align="center">
+  <img src="assets/screenshots/lock.png" alt="锁屏" width="380" />
+  &nbsp;
+  <img src="assets/screenshots/power-menu.png" alt="电源菜单" width="380" />
+</p>
+<p align="center"><sub>锁屏 · 电源菜单</sub></p>
+
+<p align="center">
+  <img src="assets/screenshots/admin-bluetooth.png" alt="蓝牙" width="380" />
+  &nbsp;
+  <img src="assets/screenshots/admin-usb.png" alt="USB" width="380" />
+</p>
+<p align="center"><sub>管理面板 · 蓝牙与 USB</sub></p>
 
 ## 文档导航
 
@@ -68,4 +82,4 @@ ARM / 树莓派 5 出盘：[docs/build/05-arm-raspi.md](docs/build/05-arm-raspi.
 ---
 
 许可见 [LICENSE](LICENSE)。  
-界面截图可按 [assets/screenshots/README.md](assets/screenshots/README.md) 替换为实拍图。
+产品截图清单见 [assets/screenshots/README.md](assets/screenshots/README.md)。

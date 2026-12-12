@@ -1,14 +1,29 @@
 # 产品截图
 
-根目录 [README.md](../../README.md) 预留了下列占位图。请在实验室用 virt-viewer / 真机拍摄后，**按同名文件**放到本目录（PNG 或 WebP，建议宽度 ≥1280）。
+由实验室 `tests/walk-states.sh`（Xvfb **1920×1080**）实拍，对照 `assets/design-baseline/`。
 
-仓库内现有同名 `.svg` 占位图，便于 README 预览。实拍后请保存为下表 PNG，并改 README 引用。
+界面迭代：`sudo make gui` → `bash tests/walk-states.sh` → 将 `out/walk-states/*.png` 同步到本目录。
 
-| 文件名 | 画面 | 建议拍摄环境 |
-|--------|------|----------------|
-| `01-login.png` | 中文登录界面（用户名/密码、电源） | lab 测试 VM 网启或本地盘启动至登录屏 |
-| `02-session.png` | 已连接的 VDI 全屏会话 | 登录后进入 Ravada 桌面，virt-viewer 全屏截图 |
-| `03-machines.png` | 多台虚拟机磁贴选择 | Ravada 下挂 ≥2 台用户可见机器 |
-| `04-admin.png` | 管理面板（网络/安装/蓝牙等） | 登录屏 Logo 连点 5 次 → 输入管理员口令 |
+固定壳 vs 数据驱动说明见 [`docs/design/ui-semantics.md`](../../docs/design/ui-semantics.md)。  
+展开态：`qs-panel.png`、`power-popover.png`。
 
-拍摄前确认界面无实验室 IP、内部主机名或真实账号；如有，请打码。
+文件名与 walk-states **同名**，不再使用 `01-`/`02-` 编号别名。
+
+## 主图（文档 / README）
+
+| 文件 | 画面 |
+|------|------|
+| `login.png` | 登录（深色壳 + 白卡） |
+| `vm_select.png` | 选择桌面 |
+| `admin-connect.png` | 管理面板 · 连接 |
+| `connecting.png` | 连接中（进入远程桌面前） |
+
+VDI 全屏会话画面依赖真实 Ravada 会话，仓库不放占位 SVG。
+
+## 画廊
+
+`splash` `login` `connecting` `vm_select` `error` `lock` `power-menu`  
+`admin` / `admin-*`（侧栏：连接→网络→蓝牙→USB→声音→画面→语言与输入→电源→性能→关于）  
+`qs-panel` `power-popover`
+
+令牌与验收：`design/tokens.md`、`docs/design/penpot-acceptance.md`。

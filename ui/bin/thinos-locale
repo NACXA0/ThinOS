@@ -1,0 +1,321 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+# shellcheck source=../lib/common.sh
+source /usr/local/thinos/lib/common.sh 2>/dev/null || source "$(dirname "$0")/../lib/common.sh"
+
+dry=0
+POINTER_CONF=/etc/X11/xorg.conf.d/40-thinos-pointer.conf
+SCROLL_CONF=/etc/X11/xorg.conf.d/41-thinos-natural-scroll.conf
+
+usage() {
+  cat <<'EOF'
+Usage: thinos-locale [--dry-run] --get
+       thinos-locale [--dry-run] --set-lang zh_CN.UTF-8|en_US.UTF-8
+       thinos-locale [--dry-run] --set-keymap us|cn
+       thinos-locale [--dry-run] --set-pointer-speed 0-100
+       thinos-locale [--dry-run] --set-natural-scroll on|off
+EOF
+}
+
+need_val() {
+  local opt=$1
+  if [[ $# -lt 2 || -z "${2:-}" || "${2:-}" == --* ]]; then
+    echo "missing value for $opt" >&2
+    exit 2
+  fi
+}
+
+valid_pct() {
+  [[ "$1" =~ ^[0-9]+$ ]] || return 1
+  (( 10#$1 <= 100 ))
+}
+
+trim() {
+  local s=$1
+  s=${s#"${s%%[![:space:]]*}"}
+  s=${s%"${s##*[![:space:]]}"}
+  s=${s//$'\r'/}
+  printf '%s' "$s"
+}
+
+print_get() {
+  local lang="" keymap="" st
+  if command -v localectl >/dev/null 2>&1; then
+    st=$(localectl status 2>/dev/null || true)
+    lang=$(printf '%s\n' "$st" | sed -n 's/.*LANG=\([^[:space:]]*\).*/\1/p' | head -n 1 || true)
+    lang=${lang//\"/}
+    keymap=$(printf '%s\n' "$st" | awk -F: '/X11 Layout/ { print $2; exit }' || true)
+    keymap=$(trim "$keymap")
+    if [[ -z "$keymap" || "$keymap" == "n/a" ]]; then
+      keymap=$(printf '%s\n' "$st" | awk -F: '/VC Keymap/ { print $2; exit }' || true)
+      keymap=$(trim "$keymap")
+    fi
+  fi
+  if [[ -z "$lang" && -f /etc/locale.conf ]]; then
+    lang=$(awk -F= '$1 == "LANG" { print $2; exit }' /etc/locale.conf || true)
+  fi
+  if [[ -z "$lang" && -f /etc/default/locale ]]; then
+    lang=$(awk -F= '$1 == "LANG" { gsub(/"/, "", $2); print $2; exit }' /etc/default/locale || true)
+  fi
+  if [[ -z "$keymap" || "$keymap" == "n/a" ]]; then
+    keymap=""
+    if [[ -f /etc/default/keyboard ]]; then
+      keymap=$(awk -F= '$1 == "XKBLAYOUT" { gsub(/"/, "", $2); print $2; exit }' /etc/default/keyboard || true)
+    fi
+  fi
+  lang=$(trim "$lang")
+  keymap=$(trim "$keymap")
+  printf 'lang=%s\n' "$lang"
+  printf 'keymap=%s\n' "$keymap"
+}
+
+set_lang() {
+  local lang=$1
+  case "$lang" in
+    zh_CN.UTF-8|en_US.UTF-8) ;;
+    *) echo "invalid lang: $lang" >&2; exit 2 ;;
+  esac
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN localectl set-locale LANG=$lang"
+    return 0
+  fi
+  if ! command -v localectl >/dev/null 2>&1; then
+    echo "localectl not available" >&2
+    exit 1
+  fi
+  if ! localectl set-locale "LANG=$lang"; then
+    echo "localectl set-locale failed" >&2
+    exit 1
+  fi
+  log info "lang=$lang"
+}
+
+set_keymap() {
+  local km=$1
+  case "$km" in
+    us|cn) ;;
+    *) echo "invalid keymap: $km" >&2; exit 2 ;;
+  esac
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN localectl set-x11-keymap $km"
+    return 0
+  fi
+  if ! command -v localectl >/dev/null 2>&1; then
+    echo "localectl not available" >&2
+    exit 1
+  fi
+  if ! localectl set-x11-keymap "$km"; then
+    echo "localectl set-x11-keymap failed" >&2
+    exit 1
+  fi
+  log info "keymap=$km"
+}
+
+write_file() {
+  local path=$1
+  shift
+  if [[ "$dry" -eq 1 ]]; then
+    return 0
+  fi
+  if ! mkdir -p /etc/X11/xorg.conf.d 2>/dev/null; then
+    echo "cannot create /etc/X11/xorg.conf.d (need root)" >&2
+    exit 1
+  fi
+  local tmp
+  tmp=$(mktemp /etc/X11/xorg.conf.d/.thinos.XXXXXX)
+  if ! printf '%s\n' "$@" > "$tmp"; then
+    rm -f "$tmp"
+    echo "cannot write $path" >&2
+    exit 1
+  fi
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$path"
+}
+
+pointer_ids() {
+  command -v xinput >/dev/null 2>&1 || return 1
+  xinput list 2>/dev/null | awk -F'id=' '
+    /slave[[:space:]]+pointer/ && $0 !~ /XTEST/ {
+      id = $2
+      sub(/[[:space:]].*/, "", id)
+      name = $1
+      sub(/^[^[:alnum:]_-]*/, "", name)
+      sub(/[[:space:]]+$/, "", name)
+      if (id ~ /^[0-9]+$/) print id "\t" name
+    }
+  '
+}
+
+has_prop() {
+  local props=$1 prop=$2
+  printf '%s\n' "$props" | awk -v p="$prop" '
+    {
+      line = $0
+      sub(/^[[:space:]]+/, "", line)
+      sub(/[[:space:]]*\([0-9]+\):.*$/, "", line)
+      if (line == p) found = 1
+    }
+    END { exit !found }
+  '
+}
+
+apply_xinput() {
+  local mode=$1 prop=$2 val=$3
+  command -v xinput >/dev/null 2>&1 || return 1
+  local id name props applied=0 tap
+  while IFS=$'\t' read -r id name; do
+    [[ "$id" =~ ^[0-9]+$ ]] || continue
+    props=$(xinput list-props "$id" 2>/dev/null || true)
+    if ! has_prop "$props" "$prop"; then
+      continue
+    fi
+    tap=0
+    if has_prop "$props" "libinput Tapping Enabled"; then
+      tap=1
+    fi
+    local lname=${name,,}
+    case "$mode" in
+      touchpad)
+        if [[ "$tap" -ne 1 && "$lname" != *touchpad* && "$lname" != *trackpad* ]]; then
+          continue
+        fi
+        ;;
+      mouse)
+        if [[ "$tap" -eq 1 || "$lname" == *touchpad* || "$lname" == *trackpad* ]]; then
+          continue
+        fi
+        ;;
+    esac
+    POSIXLY_CORRECT=1 xinput set-prop "$id" "$prop" "$val" >/dev/null 2>&1 || true
+    applied=1
+  done < <(pointer_ids || true)
+  [[ "$applied" -eq 1 ]]
+}
+
+set_pointer_speed() {
+  local pct=$1 speed
+  pct=$((10#$pct))
+  speed=$(awk -v p="$pct" 'BEGIN { printf "%.2f", (p - 50) / 50 }')
+  [[ "$speed" =~ ^-?[0-9]+\.[0-9][0-9]$ ]] || { echo "bad pointer speed" >&2; exit 1; }
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN write $POINTER_CONF AccelSpeed=$speed"
+    echo "DRY_RUN xinput libinput Accel Speed=$speed"
+    return 0
+  fi
+  write_file "$POINTER_CONF" \
+    'Section "InputClass"' \
+    '    Identifier "thinos pointer speed"' \
+    '    MatchIsPointer "on"' \
+    '    MatchIsTouchpad "off"' \
+    '    MatchDriver "libinput"' \
+    "    Option \"AccelSpeed\" \"$speed\"" \
+    'EndSection'
+  if ! command -v xinput >/dev/null 2>&1; then
+    log warning "xinput not available; wrote $POINTER_CONF"
+    return 0
+  fi
+  if ! apply_xinput mouse "libinput Accel Speed" "$speed"; then
+    log warning "no mouse for live pointer speed; wrote $POINTER_CONF"
+  fi
+  log info "pointer-speed=$pct accel=$speed"
+}
+
+set_natural_scroll() {
+  local on=$1 en opt
+  case "$on" in
+    on) en=1; opt=true ;;
+    off) en=0; opt=false ;;
+    *) echo "invalid natural-scroll: $on" >&2; exit 2 ;;
+  esac
+  if [[ "$dry" -eq 1 ]]; then
+    echo "DRY_RUN write $SCROLL_CONF NaturalScrolling=$opt"
+    echo "DRY_RUN xinput libinput Natural Scrolling Enabled=$en"
+    return 0
+  fi
+  write_file "$SCROLL_CONF" \
+    'Section "InputClass"' \
+    '    Identifier "thinos natural scroll"' \
+    '    MatchIsTouchpad "on"' \
+    '    MatchDriver "libinput"' \
+    "    Option \"NaturalScrolling\" \"$opt\"" \
+    'EndSection'
+  if ! command -v xinput >/dev/null 2>&1; then
+    log warning "xinput not available; wrote $SCROLL_CONF"
+    return 0
+  fi
+  if ! apply_xinput touchpad "libinput Natural Scrolling Enabled" "$en"; then
+    log warning "no touchpad for live natural-scroll; wrote $SCROLL_CONF"
+  fi
+  log info "natural-scroll=$on"
+}
+
+opt_get=0
+opt_lang=""
+opt_keymap=""
+opt_speed=""
+opt_scroll=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry=1; shift ;;
+    --help|-h) usage; exit 0 ;;
+    --get) opt_get=1; shift ;;
+    --set-lang)
+      need_val "$@"
+      case "$2" in
+        zh_CN.UTF-8|en_US.UTF-8) opt_lang=$2 ;;
+        *) echo "invalid lang: $2" >&2; exit 2 ;;
+      esac
+      shift 2
+      ;;
+    --set-keymap)
+      need_val "$@"
+      case "$2" in
+        us|cn) opt_keymap=$2 ;;
+        *) echo "invalid keymap: $2" >&2; exit 2 ;;
+      esac
+      shift 2
+      ;;
+    --set-pointer-speed)
+      need_val "$@"
+      valid_pct "$2" || { echo "invalid pointer speed: $2" >&2; exit 2; }
+      opt_speed=$2
+      shift 2
+      ;;
+    --set-natural-scroll)
+      need_val "$@"
+      case "$2" in
+        on|off) opt_scroll=$2 ;;
+        *) echo "invalid natural-scroll: $2" >&2; exit 2 ;;
+      esac
+      shift 2
+      ;;
+    *)
+      echo "unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ "$opt_get" -eq 0 && -z "$opt_lang" && -z "$opt_keymap" && -z "$opt_speed" && -z "$opt_scroll" ]]; then
+  usage >&2
+  exit 2
+fi
+
+if [[ -n "$opt_lang" ]]; then
+  set_lang "$opt_lang"
+fi
+if [[ -n "$opt_keymap" ]]; then
+  set_keymap "$opt_keymap"
+fi
+if [[ -n "$opt_speed" ]]; then
+  set_pointer_speed "$opt_speed"
+fi
+if [[ -n "$opt_scroll" ]]; then
+  set_natural_scroll "$opt_scroll"
+fi
+if [[ "$opt_get" -eq 1 ]]; then
+  print_get
+fi
+exit 0

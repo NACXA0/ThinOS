@@ -1,9 +1,11 @@
-/* ThinOS kiosk CSS — touch targets ≥ 44px; no visual polish this round */
+/* ThinOS GUI — tokens: design/tokens.md (Penpot baseline) */
+
 button, entry, checkbutton, radiobutton, spinbutton {
   min-height: 44px;
   min-width: 44px;
   padding: 8px 12px;
   margin: 4px;
+  border-radius: 10px;
 }
 
 combobox, scale, progressbar {
@@ -11,37 +13,390 @@ combobox, scale, progressbar {
   min-width: 44px;
 }
 
+/* Session dark chrome */
+window,
+window.session-chrome {
+  background-image: linear-gradient(135deg, #1B2233 0%, #293047 55%, #282F45 100%);
+  color: #ffffff;
+}
+
 #logo {
-  font-size: 28pt;
+  font-size: 30pt;
   font-weight: bold;
+  color: #ffffff;
+}
+
+#logo-on-card {
+  font-size: 18pt;
+  font-weight: bold;
+  color: #2e3436;
 }
 
 #title {
+  font-size: 16pt;
+  font-weight: bold;
+  color: #2e3436;
+}
+
+#admin-window #title {
+  font-size: 15pt;
+}
+
+#title-light {
   font-size: 18pt;
+  font-weight: bold;
+  color: #ffffff;
 }
 
 #clock {
-  font-size: 48pt;
+  font-size: 64pt;
+  font-weight: normal;
+  color: #ffffff;
+}
+
+#date {
+  font-size: 16pt;
+  color: #e9eaec;
 }
 
 #hint-error {
-  color: #c01c28;
+  color: #e53935;
 }
 
-window {
+#splash-orb {
+  background-color: #7c5dcb;
+  color: #ffffff;
+  font-size: 22pt;
+  font-weight: bold;
+  border-radius: 47px;
+  min-width: 94px;
+  min-height: 94px;
+}
+
+#splash-msg {
+  font-size: 13pt;
+  color: #e9eaec;
+}
+
+#form-label,
+.form-label {
+  font-size: 12pt;
+  font-weight: bold;
+  color: #2e3436;
+  margin-bottom: 2px;
+}
+
+#form-hint {
+  font-size: 13pt;
+  color: #5e5c64;
+}
+
+#splash-progress,
+#splash-progress trough,
+#splash-progress progress {
+  min-height: 6px;
+  border-radius: 3px;
+}
+
+#splash-progress progress {
+  background-color: #3584e4;
+}
+
+/* Cards / floating windows */
+#login-card,
+#error-card,
+#vm-window,
+#admin-window {
+  background-color: #ffffff;
+  color: #2e3436;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+#login-card {
+  padding: 28px 32px 32px 32px;
+  min-width: 380px;
+}
+
+#vm-window,
+#admin-window {
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+#login-card entry {
+  background-color: #ebebeb;
+  color: #2e3436;
+  border: none;
+  border-radius: 10px;
+  min-height: 44px;
+}
+
+#login-fail-banner {
+  background-color: #d6e9fa;
+  color: #1a5fb4;
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-height: 44px;
+}
+
+#lock-user {
+  color: #ffffff;
+  font-size: 12pt;
+}
+
+#lock-pass-row {
+  background-color: #464c60;
+  border-radius: 12px;
+  min-height: 46px;
+  padding: 0 8px;
+}
+
+#lock-pass-row entry {
+  background-color: transparent;
+  color: #ffffff;
+  border: none;
+  box-shadow: none;
+  min-height: 44px;
+}
+
+#lock-arrow {
+  background-color: #ffffff;
+  color: #2e3436;
+  border-radius: 22px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+
+/* Power pill — solid fill; USER-priority CSS beats Adwaita gradients */
+button.power-pill,
+button.power-pill:hover,
+button.power-pill:active,
+button.power-pill:checked,
+button.power-pill:focus,
+button.power-pill:disabled {
+  border-style: none;
+  border-width: 0;
+  border-radius: 12px;
+  padding: 10px 18px;
+  min-width: 108px;
+  min-height: 48px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  outline-style: none;
+  text-shadow: none;
+  background-image: none;
+  -gtk-icon-shadow: none;
+}
+
+/* Session power pill — always destructive red (login + lock) */
+button.power-pill-login,
+button.power-pill-login:hover,
+button.power-pill-login:active,
+button.power-pill-login:checked,
+button.power-pill-login:focus,
+button#power-login,
+button#power-login:hover,
+button#power-login:active,
+button#power-login:checked,
+button#power-login:focus,
+button.power-pill-lock,
+button.power-pill-lock:hover,
+button.power-pill-lock:active,
+button.power-pill-lock:checked,
+button.power-pill-lock:focus,
+button#power-lock,
+button#power-lock:hover,
+button#power-lock:active,
+button#power-lock:checked,
+button#power-lock:focus {
+  background-color: #e53935;
+  background-image: none;
+  color: #ffffff;
+}
+
+button.power-pill label,
+button.power-pill image,
+button.power-pill box,
+button#power-login label,
+button#power-login image,
+button#power-lock label,
+button#power-lock image,
+#power-pill-label {
+  color: #ffffff;
+  font-size: 13pt;
+  font-weight: bold;
+}
+
+popover#power-menu,
+popover#power-menu.background {
+  background-color: #29303d;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  padding: 8px;
+}
+
+popover#power-menu button {
+  background-color: transparent;
+  background-image: none;
+  border: none;
+  border-radius: 10px;
+  color: #ffffff;
+  padding: 8px 12px;
+}
+
+popover#power-menu button:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+popover#power-menu button label,
+popover#power-menu button image {
+  color: #ffffff;
+  font-size: 13pt;
+}
+
+popover#power-menu button.destructive-action label,
+popover#power-menu button.destructive-action image {
+  color: #ff6b6b;
+}
+
+/* Status band — live metric chips (data); chrome position fixed */
+#status-band {
+  min-height: 44px;
+  padding: 6px 12px;
+  background-color: transparent;
+  color: #ffffff;
+  border-radius: 10px;
+  margin-top: 32px;
+  margin-right: 32px;
+}
+
+#status-band label {
+  color: #ffffff;
+  font-size: 11pt;
+}
+
+#status-band:hover {
+  background-color: rgba(255, 255, 255, 0.10);
+}
+
+#status-sep {
+  color: rgba(255, 255, 255, 0.35);
+  padding: 0 6px;
+  font-size: 11pt;
+}
+
+#status-band.error-net #chip-net,
+#status-band.error-net #chip-net label {
+  color: #e53935;
+}
+
+/* Quick settings popover card */
+popover#qs-panel,
+popover#qs-panel.background,
+popover.qs-popover {
+  background-color: #141820;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+  padding: 0;
+}
+
+#qs-body {
+  background-color: #141820;
+  color: #ffffff;
+  border-radius: 18px;
+  padding: 4px;
+}
+
+#qs-header {
+  font-size: 17pt;
+  font-weight: bold;
+  color: #ffffff;
+  margin-bottom: 4px;
+}
+
+popover#qs-panel button.qs-tile,
+#qs-body button.qs-tile {
+  background-color: #2a313e;
+  background-image: none;
+  color: #ffffff;
+  border: none;
+  border-radius: 12px;
+  min-height: 96px;
+  min-width: 164px;
+  padding: 8px;
+}
+
+popover#qs-panel button.qs-tile.qs-on,
+#qs-body button.qs-tile.qs-on {
+  background-color: #4f5dc8;
+  color: #ffffff;
+}
+
+popover#qs-panel button.qs-tile.qs-off-alert,
+#qs-body button.qs-tile.qs-off-alert {
+  background-color: #2a313e;
+  border: 1px solid #e53935;
+  color: #e53935;
+}
+
+popover#qs-panel button label,
+#qs-body button label {
+  color: inherit;
+  font-size: 12pt;
+}
+
+#qs-load {
+  background-color: #2a313e;
+  border-radius: 12px;
+  padding: 10px 12px;
+  min-height: 44px;
+  color: #ffffff;
+}
+
+#qs-load label {
+  color: #ffffff;
+  font-size: 12pt;
+}
+
+#qs-osk {
+  background-color: #2a313e;
+  border-radius: 12px;
+  padding: 10px 14px;
+  color: #ffffff;
+  min-height: 48px;
+}
+
+#qs-osk label {
+  color: #ffffff;
+  font-size: 12pt;
+}
+
+/* Admin */
+#admin-window {
   background-color: #f6f5f4;
+  color: #2e3436;
+}
+
+#admin-window stack {
+  background-color: #ffffff;
 }
 
 #admin-sidebar {
-  background-color: #ffffff;
+  background-color: #ebebeb;
   border-right: 1px solid #cdc7c2;
-  min-width: 168px;
+  min-width: 210px;
+  padding: 8px 0 12px 0;
 }
 
 #admin-sidebar row {
-  min-height: 44px;
+  min-height: 40px;
   padding: 4px 12px;
   color: #2e3436;
+  border-radius: 10px;
+  margin: 2px 10px;
 }
 
 #admin-sidebar row:selected {
@@ -52,40 +407,145 @@ window {
   color: #ffffff;
 }
 
-#status-band {
-  min-height: 44px;
-  min-width: 44px;
-  padding: 4px 10px;
-  background-color: transparent;
-  color: #2e3436;
-  border-radius: 8px;
+#admin-sidebar row:selected image {
+  color: #ffffff;
 }
 
-#status-band:hover {
+#admin-group {
+  font-size: 10pt;
+  color: #77767b;
+  padding: 14px 18px 4px 18px;
+  font-weight: bold;
+}
+
+#admin-close {
+  border-radius: 16px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
   background-color: #deddda;
 }
 
-#qs-panel {
-  background-color: #f6f5f4;
-  color: #2e3436;
-}
-
-#qs-panel button {
-  background-color: #ffffff;
-  color: #2e3436;
+#admin-form-card {
+  background-color: #fafafa;
+  border-radius: 12px;
   border: 1px solid #cdc7c2;
-  border-radius: 8px;
-  min-height: 44px;
-  min-width: 44px;
+  padding: 4px;
 }
 
-#qs-panel button.qs-on {
-  background-color: #3584e4;
-  color: #ffffff;
+#admin-form-card entry,
+#admin-form-card combobox {
+  margin: 0;
+  border-radius: 10px;
 }
 
-#qs-panel button.qs-on label {
-  color: #ffffff;
+#vm-window {
+  background-color: #ffffff;
+  min-height: 460px;
+}
+
+#vm-header {
+  background-color: #f0f0f0;
+  min-height: 56px;
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+  padding: 4px 8px;
+}
+
+/* Fixed chrome control — not data-driven */
+#vm-back {
+  background-color: #ffffff;
+  background-image: none;
+  border: 1px solid #cdc7c2;
+  border-radius: 10px;
+  min-width: 110px;
+  min-height: 48px;
+  padding: 8px 16px;
+}
+
+#vm-back label {
+  font-size: 14pt;
+  font-weight: bold;
+  color: #2e3436;
+}
+
+#vm-back image {
+  -gtk-icon-transform: scale(1.2);
+  color: #2e3436;
+}
+
+#vm-header #title {
+  font-size: 18pt;
+}
+
+/* Data-driven host cards (count/content from Ravada list) */
+.vm-card {
+  border: 2px solid #cdc7c2;
+  border-radius: 12px;
+  background-color: #fafafa;
+  padding: 18px 16px;
+  min-width: 260px;
+  min-height: 320px;
+}
+
+.vm-card-title {
+  font-size: 14pt;
+  font-weight: bold;
+  color: #2e3436;
+}
+
+.vm-card-meta {
+  font-size: 11pt;
+  color: #5e5c64;
+}
+
+.vm-card-metric {
+  font-size: 11pt;
+  color: #2e3436;
+}
+
+.vm-card label {
+  font-size: 12pt;
+}
+
+.vm-status-running,
+.vm-status-starting,
+.vm-status-off {
+  font-size: 11pt;
+  font-weight: bold;
+}
+
+.vm-card.running {
+  border-color: #2ec27e;
+}
+
+.vm-card.starting {
+  border-color: #f5c211;
+}
+
+.vm-card.off {
+  border-color: #9a9996;
+}
+
+.vm-status-running {
+  background-color: #e6f8ee;
+  color: #1b7a3a;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.vm-status-starting {
+  background-color: #fef6d8;
+  color: #9c6b00;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.vm-status-off {
+  background-color: #f0f0f0;
+  color: #5e5c64;
+  border-radius: 6px;
+  padding: 4px 8px;
 }
 
 #bt-connected,
@@ -97,8 +557,8 @@ window {
 #connect-ok,
 #connect-fail {
   min-height: 44px;
-  padding: 8px 12px;
-  border-radius: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
 }
 
 #connect-status {
@@ -113,17 +573,213 @@ window {
 
 #connect-fail {
   background-color: #f8d7da;
-  color: #c01c28;
+  color: #e53935;
 }
 
 #error-card {
   background-color: #ffffff;
-  border: 1px solid #cdc7c2;
-  border-radius: 12px;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  padding: 0;
+  min-width: 400px;
+}
+
+#error-head {
+  padding: 22px 24px 16px 24px;
+}
+
+#error-body {
+  font-size: 12pt;
+  color: #5e5c64;
+}
+
+#error-contact {
+  font-size: 11pt;
+  color: #77767b;
+}
+
+#error-actions {
+  min-height: 48px;
+}
+
+#error-actions button {
+  min-height: 48px;
+  font-size: 12pt;
+  border-radius: 0;
+  margin: 0;
 }
 
 #err-log,
 #err-log text {
   background-color: #241f31;
   color: #f6f5f4;
+  border-radius: 8px;
+  padding: 8px;
+}
+
+#err-retry {
+  color: #e53935;
+  font-weight: bold;
+}
+
+/* Performance — visual rail + detail (Penpot-aligned) */
+#perf-page {
+  padding: 0;
+}
+
+button.perf-card {
+  background-color: #ffffff;
+  background-image: none;
+  border: 1px solid #cdc7c2;
+  border-radius: 12px;
+  padding: 0;
+  margin: 0;
+  min-height: 88px;
+  box-shadow: none;
+}
+
+button.perf-card:hover {
+  background-color: #f6f5f4;
+}
+
+button.perf-card.perf-selected {
+  border-color: #3584e4;
+  border-width: 2px;
+  background-color: #f0f6fd;
+}
+
+#perf-card-title {
+  font-size: 11pt;
+  font-weight: bold;
+  color: #5e5c64;
+}
+
+#perf-value {
+  font-size: 18pt;
+  font-weight: bold;
+  color: #2e3436;
+  margin-top: 2px;
+}
+
+#perf-detail {
+  background-color: #ffffff;
+  border: 1px solid #cdc7c2;
+  border-radius: 12px;
+  padding: 16px 18px 14px 18px;
+}
+
+#perf-detail-name {
+  font-size: 13pt;
+  font-weight: bold;
+  color: #2e3436;
+}
+
+#perf-detail-pct {
+  font-size: 18pt;
+  font-weight: bold;
+  color: #3584e4;
+}
+
+.perf-hist progress,
+.perf-hist trough {
+  min-width: 10px;
+  border-radius: 4px;
+}
+
+.perf-hist trough {
+  background-color: #ebebeb;
+}
+
+.perf-hist progress {
+  background-color: #62a0ea;
+  background-image: none;
+}
+
+progressbar.perf-bar-cpu progress,
+.perf-bar-cpu progress {
+  background-color: #3584e4;
+  background-image: none;
+}
+
+progressbar.perf-bar-mem progress,
+.perf-bar-mem progress {
+  background-color: #2ec27e;
+  background-image: none;
+}
+
+progressbar.perf-bar-net progress,
+.perf-bar-net progress {
+  background-color: #62a0ea;
+  background-image: none;
+}
+
+progressbar.perf-bar-sess progress,
+.perf-bar-sess progress {
+  background-color: #c061cb;
+  background-image: none;
+}
+
+progressbar.perf-bar-cpu trough,
+progressbar.perf-bar-mem trough,
+progressbar.perf-bar-net trough,
+progressbar.perf-bar-sess trough,
+.perf-bar-cpu trough,
+.perf-bar-mem trough,
+.perf-bar-net trough,
+.perf-bar-sess trough {
+  min-height: 8px;
+  border-radius: 4px;
+  background-color: #ebebeb;
+}
+
+progressbar.vm-bar-cpu progress,
+.vm-bar-cpu progress {
+  background-color: #9141ac;
+  background-image: none;
+}
+
+progressbar.vm-bar-mem progress,
+.vm-bar-mem progress {
+  background-color: #2ec27e;
+  background-image: none;
+}
+
+#perf-chips {
+  padding-top: 4px;
+}
+
+#perf-chip-cap {
+  font-size: 10pt;
+  color: #77767b;
+}
+
+#perf-chip-val {
+  font-size: 12pt;
+  font-weight: bold;
+  color: #2e3436;
+}
+
+.vm-bar-cpu trough,
+.vm-bar-mem trough {
+  min-height: 6px;
+  border-radius: 3px;
+  background-color: #ebebeb;
+}
+
+.destructive-action {
+  background-color: #e53935;
+  color: #ffffff;
+}
+
+.destructive-action label {
+  color: #ffffff;
+}
+
+#mic-vu trough {
+  min-height: 12px;
+  border-radius: 4px;
+}
+
+#mic-vu progress {
+  background-image: linear-gradient(to right, #2ec27e, #f5c211, #e53935);
 }

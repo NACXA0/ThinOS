@@ -1,71 +1,76 @@
 # Penpot → ThinOS 验收清单
 
-对照物：**仅** git 内 `assets/design-baseline/` + 本文 + [screen-map.md](screen-map.md)。  
-不要求 GTK4 / 像素级；要求结构、文案、交互与基线一致（[gtk3-metrics.md](../../design/gtk3-metrics.md)）。
+对照物：**仅** git 内 `assets/design-baseline/` + [tokens.md](../../design/tokens.md) + [screen-map.md](screen-map.md) + [ui-semantics.md](ui-semantics.md)。  
+目标：1080p 下**结构与布局同构**基线；GTK 引擎级差异可备案。不连现场 Penpot。
 
 记录：日期 ________  测试人 ________  镜像 ________  基线 commit ________
 
-## A. 离线门禁（Windows / WSL，无需 VM）
+## A. 离线门禁
 
 | 项 | 命令 / 检查 | 结果 |
 |----|-------------|------|
 | 基线文件齐全 | `tests/check-baseline-present.sh` | |
 | 文案禁词 | `tests/check-ui-copy.sh` | |
-| 侧栏 IA == screen-map | `tests/check-admin-ia.sh` | |
+| 侧栏 IA == labels（蓝牙→USB） | `tests/check-admin-ia.sh` | |
 
-## B. 结构对齐（Build / walk-states）
+## B. 结构 + 视觉令牌（walk 1080p）
 
 | 项 | 期望 | 结果 |
 |----|------|------|
-| 管理面板为侧栏 + Stack，非 Notebook 六页 | 十页标签见 screen-map | |
-| 无会话底栏覆盖 | 会话中无旧底栏 | |
-| 登录侧有状态带 | 与 `login.png` 同区 | |
-| 登录侧可开 QS | 与 `qs/quick-settings-*.png` 同构 | |
+| 会话深色渐变背景 | tokens session.bg.* | |
+| 登录白卡 + 卡外词标 | `login.png` | |
+| 状态带 7 图标芯片 | 非纯文字串 | |
+| QS 开：indigo 磁贴 + 三环 | `qs/quick-settings-on.png` | |
+| 锁屏：时钟+日期+一行解锁 | `lock.png` | |
+| 选机：三信息卡 | `select-vm.png` | |
+| 管理浮层 + 分组侧栏 + × | `admin.png` | |
 | 侧栏无「安全」、无 footer | | |
+| 无旧会话底栏 | | |
 
-## C. 核心交互（Lab 勾选）
+## C. 核心交互
 
-| 项 | 基线参考 | 结果 |
-|----|----------|------|
-| 侧栏单击切换子页 | admin-* | |
-| 连接：测试条/状态 | admin-connect | |
-| 网络页可达 | admin-network | |
-| USB：单行设备 + 策略文案右对齐 | admin-usb | |
-| 蓝牙：绿色图标、无圆点；移除确认 | admin-bluetooth + dialog-bt-remove | |
-| 关机：关机(59s) + 取消 + power 图标 | dialog-power-shutdown | |
-| 错误：大日志 + 底栏收起/重试 | dialog-error-log / error | |
+| 项 | 基线 | 结果 |
+|----|------|------|
+| 电源菜单→关机确认（仅本机+红倒计时） | power-menu / dialog-power-shutdown | |
+| 登录失败蓝横幅+知道了 | login-fail | |
+| 错误默认折叠日志 | error | |
+| 连接测试条 | admin-connect | |
+| USB 本机/重定向/禁止 | admin-usb | |
+| 蓝牙绿标 + 移除确认 | admin-bluetooth | |
 
-## D. 其余子页
+## D. 子页字段齐
 
-| 页 | 基线 | 齐 / stub | 结果 |
-|----|------|-----------|------|
-| 声音（含麦测 VU） | admin-sound | | |
-| 画面（下拉 + 档位） | admin-display | | |
-| 语言与输入 | admin-language | | |
-| 电源策略 | admin-power | | |
-| 性能 | admin-performance | | |
-| 关于 | admin-about | | |
+| 页 | 齐 |
+|----|----|
+| 声音（设备+双滑条+VU） | |
+| 画面（四场景+缩放亮度） | |
+| 语言与输入（时区 NTP 等） | |
+| 电源（空闲/合盖/VDI） | |
+| 性能（四卡+条图） | |
+| 关于（版本/镜像/渠道/硬件） | |
 
-后端未齐时允许 **stub + 本表标注**，不挡镜像门禁策略时须在备注写明。
+## E. 布局叠图（L1）
 
-## E. Build 镜像门禁
+| 项 | 结果 |
+|----|------|
+| `tests/check-ui-layout.sh`（或目视半透明叠图）1080p ±4px | |
+| 窄屏抽测 1280×800 / 1366×768 不裁切 | |
 
-在 **VMware Debian 本地 ext4** 工作副本：
+## F. 预览环（界面期）
+
+```bash
+sudo make gui
+bash tests/walk-states.sh
+# 查看 out/walk-states/*.png — 勿先 make image
+```
+
+## G. 完整构建（仅界面签字后）
 
 ```bash
 sudo make gui && sudo make image && sudo make ui && sudo make media
 sudo make check && sudo make check-size
 ```
 
-| 项 | 结果 |
-|----|------|
-| make gui | |
-| make image / ui / media | |
-| make check（含 walk-states / compare-baseline 若已接入） | |
-| make check-size | |
-| dist/ 产物 | |
+## H. Design / Build 互斥
 
-## F. Design / Build 环境
-
-见 [lab-setup.md — Design/Build 互斥](../develop/lab-setup.md#designbuild-互斥)。  
-改 Penpot 规格后必须重导基线并提交，再切回 Build。
+见 [lab-setup.md](../develop/lab-setup.md#designbuild-互斥)。

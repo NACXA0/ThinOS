@@ -1,4 +1,5 @@
 #include "app.h"
+#include "admin_nav.h"
 
 #include <cairo.h>
 #include <stdio.h>
@@ -70,54 +71,169 @@ static gboolean splash_done(gpointer data) {
 
 static gboolean walk_next(gpointer data);
 
-static void take_shot(ThinApp *app, const char *name) {
-  if (!app->screenshot_dir)
+static void settle_ui(GtkWidget *w) {
+  if (w) {
+    gtk_widget_show_all(w);
+    gtk_widget_queue_draw(w);
+  }
+  for (int i = 0; i < 30; i++) {
+    while (gtk_events_pending())
+      gtk_main_iteration();
+    g_usleep(10000);
+  }
+  GdkDisplay *dpy = gdk_display_get_default();
+  if (dpy)
+    gdk_display_sync(dpy);
+}
+
+static void take_shot_widget(ThinApp *app, GtkWidget *w, const char *name) {
+  if (!app->screenshot_dir || !w)
     return;
-  GtkWidget *w = app->window;
-  gtk_widget_show_all(w);
-  while (gtk_events_pending())
-    gtk_main_iteration();
-  gint width, height;
-  gtk_window_get_size(GTK_WINDOW(w), &width, &height);
-  cairo_surface_t *surf =
-      cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
-  cairo_t *cr = cairo_create(surf);
-  gdk_cairo_set_source_window(cr, gtk_widget_get_window(w), 0, 0);
-  cairo_paint(cr);
+  settle_ui(w);
+  GdkWindow *gw = gtk_widget_get_window(w);
+  if (!gw)
+    return;
+  gint width = gdk_window_get_width(gw);
+  gint height = gdk_window_get_height(gw);
+  if (width < 2 || height < 2)
+    return;
   char path[512];
   snprintf(path, sizeof(path), "%s/%s.png", app->screenshot_dir, name);
-  cairo_surface_write_to_png(surf, path);
-  cairo_destroy(cr);
-  cairo_surface_destroy(surf);
-  fprintf(stderr, "screenshot %s\n", path);
+  /* pixbuf capture is more reliable than cairo source-window for GTK stacks */
+  GdkPixbuf *pb = gdk_pixbuf_get_from_window(gw, 0, 0, width, height);
+  if (pb) {
+    gdk_pixbuf_save(pb, path, "png", NULL, NULL);
+    g_object_unref(pb);
+  } else {
+    cairo_surface_t *surf =
+        cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+    cairo_t *cr = cairo_create(surf);
+    gdk_cairo_set_source_window(cr, gw, 0, 0);
+    cairo_paint(cr);
+    cairo_surface_write_to_png(surf, path);
+    cairo_destroy(cr);
+    cairo_surface_destroy(surf);
+  }
+  fprintf(stderr, "screenshot %s (%dx%d)\n", path, width, height);
+}
+
+static void take_shot(ThinApp *app, const char *name) {
+  take_shot_widget(app, app->window, name);
 }
 
 static int walk_step;
 
+/* Main screens + each admin sidebar page + power dialog + QS + power popover. */
+#define WALK_ADMIN_BASE SCREEN_COUNT
+#define WALK_ADMIN_END (SCREEN_COUNT + ADMIN_NAV_COUNT)
+#define WALK_POWER WALK_ADMIN_END
+#define WALK_QS (WALK_POWER + 1)
+#define WALK_POWER_POP (WALK_QS + 1)
+#define WALK_TOTAL (WALK_POWER_POP + 1)
+
 static gboolean walk_next(gpointer data) {
   ThinApp *app = data;
-  const char *names[] = {"splash", "login",  "connecting", "vm_select",
-                         "error",  "lock",   "admin"};
-  if (walk_step >= SCREEN_COUNT) {
+  static const char *names[] = {"splash", "login",  "connecting", "vm_select",
+                                "error",  "lock",   "admin"};
+  /* Filenames follow Penpot / ADMIN_NAV order (蓝牙 before USB). */
+  static const char *admin_files[] = {
+      "admin-connect",   "admin-network", "admin-bluetooth", "admin-usb",
+      "admin-sound",     "admin-display", "admin-language",  "admin-power",
+      "admin-performance", "admin-about"};
+
+  if (walk_step >= WALK_TOTAL) {
     if (app->gapp)
       g_application_quit(G_APPLICATION(app->gapp));
     return G_SOURCE_REMOVE;
   }
-  thin_app_show(app, (ThinScreen)walk_step);
-  if (walk_step == SCREEN_CONNECTING)
-    gtk_spinner_start(GTK_SPINNER(app->conn_spinner));
-  if (walk_step == SCREEN_VM_SELECT)
-    thin_populate_vm_grid(app, "1|桌面A|active\n2|桌面B|shutdown\n");
-  if (walk_step == SCREEN_ERROR)
-    thin_show_error(app, "网络错误", "无法连接 Ravada。");
-  if (walk_step == SCREEN_LOCK) {
-    app->lock_is_cover = false;
-    thin_app_show(app, SCREEN_LOCK);
+
+  if (walk_step < SCREEN_COUNT) {
+    if (walk_step == SCREEN_VM_SELECT)
+      thin_populate_vm_grid(app, "1|桌面A|active\n2|桌面B|shutdown\n");
+    if (walk_step == SCREEN_ERROR)
+      thin_show_error(app, "无法连接服务器", "请检查网络后重试。");
+    if (walk_step == SCREEN_LOCK)
+      app->lock_is_cover = false;
+    thin_app_show(app, (ThinScreen)walk_step);
+    if (walk_step == SCREEN_CONNECTING)
+      gtk_spinner_start(GTK_SPINNER(app->conn_spinner));
+    /* Ensure stack child is realized before capture */
+    {
+      const char *cn = names[walk_step];
+      gtk_stack_set_visible_child_name(GTK_STACK(app->stack), cn);
+    }
+    settle_ui(app->window);
+    take_shot(app, names[walk_step]);
+  } else if (walk_step < WALK_ADMIN_END) {
+    int i = walk_step - SCREEN_COUNT;
+    thin_app_show(app, SCREEN_ADMIN);
+    settle_ui(app->window);
+    if (app->admin_stack)
+      gtk_stack_set_visible_child_name(GTK_STACK(app->admin_stack),
+                                       ADMIN_NAV_LABELS[i]);
+    if (app->admin_sidebar) {
+      GList *rows =
+          gtk_container_get_children(GTK_CONTAINER(app->admin_sidebar));
+      for (GList *l = rows; l; l = l->next) {
+        GtkWidget *row = l->data;
+        const char *page = g_object_get_data(G_OBJECT(row), "page");
+        if (page && strcmp(page, ADMIN_NAV_LABELS[i]) == 0) {
+          gtk_list_box_select_row(GTK_LIST_BOX(app->admin_sidebar),
+                                  GTK_LIST_BOX_ROW(row));
+          break;
+        }
+      }
+      g_list_free(rows);
+    }
+    settle_ui(app->window);
+    take_shot(app, admin_files[i]);
+  } else if (walk_step == WALK_POWER) {
+    /* Power countdown dialog (本机关机确认) over login */
+    app->allow_shutdown = true;
+    app->allow_reboot = true;
+    thin_app_show(app, SCREEN_LOGIN);
+    settle_ui(app->window);
+    thin_show_power_dialog(app, SCREEN_LOGIN);
+    settle_ui(app->window);
+    GList *toplevels = gtk_window_list_toplevels();
+    GtkWidget *dlg = NULL;
+    for (GList *l = toplevels; l; l = l->next) {
+      GtkWidget *tw = l->data;
+      if (tw != app->window && gtk_widget_get_visible(tw) &&
+          GTK_IS_DIALOG(tw)) {
+        dlg = tw;
+        break;
+      }
+    }
+    g_list_free(toplevels);
+    take_shot_widget(app, dlg ? dlg : app->window, "power-menu");
+    if (dlg)
+      gtk_widget_destroy(dlg);
+  } else if (walk_step == WALK_QS) {
+    /* QS card — data-driven metrics popover anchored to status band */
+    thin_app_show(app, SCREEN_LOGIN);
+    settle_ui(app->window);
+    if (app->login_status && GTK_IS_MENU_BUTTON(app->login_status)) {
+      GtkPopover *pop =
+          gtk_menu_button_get_popover(GTK_MENU_BUTTON(app->login_status));
+      if (pop) {
+        gtk_popover_popup(pop);
+        settle_ui(app->window);
+      }
+    }
+    take_shot(app, "qs-panel");
+  } else if (walk_step == WALK_POWER_POP) {
+    /* Power pill menu — session chrome, not VDI host power */
+    app->allow_shutdown = true;
+    app->allow_reboot = true;
+    thin_app_show(app, SCREEN_LOGIN);
+    settle_ui(app->window);
+    if (app->login_power)
+      thin_show_power_menu(app, SCREEN_LOGIN, app->login_power);
+    settle_ui(app->window);
+    take_shot(app, "power-popover");
   }
-  gtk_widget_show_all(app->window);
-  while (gtk_events_pending())
-    gtk_main_iteration();
-  take_shot(app, names[walk_step]);
+
   walk_step++;
   return G_SOURCE_CONTINUE;
 }
@@ -157,23 +273,30 @@ static void on_activate(GtkApplication *gapp, gpointer user_data) {
   app->window = gtk_application_window_new(gapp);
   gtk_window_set_title(GTK_WINDOW(app->window), "ThinOS");
   gtk_window_set_decorated(GTK_WINDOW(app->window), FALSE);
-  gtk_window_fullscreen(GTK_WINDOW(app->window));
-
+  /* walk-states: 1920x1080 matches Penpot baseline canvas; normal boot fullscreen */
+  if (app->walk_states) {
+    gtk_window_set_default_size(GTK_WINDOW(app->window), 1920, 1080);
+    gtk_window_resize(GTK_WINDOW(app->window), 1920, 1080);
+  } else {
+    gtk_window_fullscreen(GTK_WINDOW(app->window));
+  }
   thin_build_screens(app);
   thin_build_session_bar(app);
   gtk_container_add(GTK_CONTAINER(app->window), app->stack);
   thin_apply_power_visibility(app);
-
-  if (app->ui_source && strcmp(app->ui_source, "server") != 0)
+  if (app->ui_source && strcmp(app->ui_source, "server") != 0 &&
+      app->login_builtin_note && !app->walk_states) {
     gtk_label_set_text(GTK_LABEL(app->login_builtin_note),
                        "当前使用内置界面");
+    gtk_widget_show(app->login_builtin_note);
+  }
 
   gtk_widget_show_all(app->window);
   thin_app_show(app, SCREEN_SPLASH);
 
   if (app->walk_states) {
     walk_step = 0;
-    g_timeout_add(400, walk_next, app);
+    g_timeout_add(700, walk_next, app);
   } else {
     g_timeout_add(800, splash_done, app);
   }

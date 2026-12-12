@@ -3,13 +3,48 @@ set -euo pipefail
 # shellcheck source=../lib/common.sh
 source /usr/local/thinos/lib/common.sh 2>/dev/null || source "$(dirname "$0")/../lib/common.sh"
 
-mac=$(default_route_mac || true)
-if [[ -z "$mac" || "$mac" == "000000000000" ]]; then
-  hostnamectl set-hostname thinos || hostname thinos
-  log warning "no MAC for hostname; using thinos"
+dry=0
+name=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry=1; shift ;;
+    --help|-h)
+      echo "Usage: thinos-set-hostname [--dry-run] [NAME]"
+      echo "  Without NAME: thin-<mac> (default route MAC)."
+      exit 0
+      ;;
+    -*)
+      echo "unknown option: $1" >&2
+      exit 2
+      ;;
+    *)
+      name=$1
+      shift
+      ;;
+  esac
+done
+
+if [[ -z "$name" ]]; then
+  mac=$(default_route_mac || true)
+  if [[ -z "$mac" || "$mac" == "000000000000" ]]; then
+    name=thinos
+    log warning "no MAC for hostname; using thinos"
+  else
+    name="thin-${mac}"
+  fi
+fi
+
+# RFC-ish hostname: letters, digits, hyphen; no leading/trailing hyphen
+if [[ ! "$name" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]; then
+  echo "invalid hostname: $name" >&2
+  exit 1
+fi
+
+if [[ "$dry" -eq 1 ]]; then
+  echo "DRY_RUN hostname=$name"
   exit 0
 fi
-name="thin-${mac}"
+
 hostnamectl set-hostname "$name" 2>/dev/null || hostname "$name"
 echo "$name" >/etc/hostname
 log info "hostname=$name"

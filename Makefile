@@ -136,6 +136,7 @@ check: ui
 	@command -v shellcheck >/dev/null && shellcheck -x ui/bin/* ui/lib/*.sh tests/*.sh build/scripts/*.sh || echo "shellcheck not installed; skipped"
 	@bash tests/check-config-merge.sh
 	@bash tests/check-profiles.sh
+	@bash tests/check-admin-helpers.sh
 	@bash tests/check-ui-fallback.sh
 	@bash tests/check-gui-protocol.sh || true
 	@bash tests/check-baseline-present.sh
